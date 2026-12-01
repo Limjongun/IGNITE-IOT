@@ -1,0 +1,21 @@
+{
+  "name": "ignite-dashboard-server",
+  "version": "1.1.0",
+  "description": "Backend server untuk IGNITE Smart Safety System Dashboard (MQTT + SQLite + Socket.IO + Express)",
+  "main": "src/index.js",
+  "scripts": {
+    "postinstall": "node ../tools/setup-env.js",
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "simulasi": "node ../tools/simulasi.js",
+    "demo": "node ../tools/demo-lokal.js",
+    "test:e2e": "node ../tools/test-e2e.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.0.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mqtt": "^5.10.4",
+    "socket.io": "^4.8.1"
+  }
+}

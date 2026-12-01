@@ -1,0 +1,30 @@
+{
+  "name": "ignite-iot",
+  "version": "1.1.0",
+  "description": "IGNITE Smart Safety System — Dashboard pemantauan & kontrol darurat deteksi api dan asap berbasis ESP32 (MQ-2 + DHT22 + MQTT + SQLite + Socket.IO)",
+  "private": true,
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "postinstall": "npm install --prefix server",
+    "start": "node tools/setup-env.js && npm start --prefix server",
+    "dev": "node tools/setup-env.js && npm run dev --prefix server",
+    "demo": "node tools/demo-lokal.js",
+    "broker": "node tools/broker-lokal.js 1883",
+    "simulasi": "node tools/simulasi.js",
+    "test": "node tools/test-e2e.js"
+  },
+  "keywords": [
+    "iot",
+    "esp32",
+    "mqtt",
+    "fire-detection",
+    "smoke-sensor",
+    "mq2",
+    "dht22",
+    "dashboard",
+    "wokwi",
+    "sqlite"
+  ]
+}

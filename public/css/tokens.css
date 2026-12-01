@@ -1,0 +1,79 @@
+/* ==========================================================================
+   IGNITE — Design Tokens & Theme Palette (Berdasarkan Figma ignite prototype)
+   ========================================================================== */
+
+:root {
+  /* Warna dasar */
+  --bg-dasar: #050505;
+  --kartu: #1b1e1d;
+  --kartu-elev: #222625;
+  --kartu-garis: rgba(255, 255, 255, 0.07);
+  --kartu-garis-kuat: rgba(255, 255, 255, 0.14);
+
+  /* Teks */
+  --teks: #f4f4f5;
+  --teks-sekunder: #d4d4d8;
+  --teks-redup: #9ca3af;
+  --teks-samar: #6b7280;
+
+  /* Semantik sensor (independen terhadap tema halaman) */
+  --normal: #22c55e;
+  --normal-bg: rgba(34, 197, 94, 0.14);
+  --waspada: #f5b400;
+  --waspada-bg: rgba(245, 180, 0, 0.15);
+  --abnormal: #ef233c;
+  --abnormal-bg: rgba(239, 35, 60, 0.16);
+  --offline: #6b7280;
+  --offline-bg: rgba(107, 114, 128, 0.18);
+
+  /* Bentuk & tipografi */
+  --radius-kartu: 12px;
+  --radius-pil: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, monospace;
+
+  /* Default tema (offline saat pertama dimuat sebelum snapshot) */
+  --aksen: #6b7280;
+  --aksen-15: rgba(107, 114, 128, 0.15);
+  --aksen-30: rgba(107, 114, 128, 0.3);
+  --atas: #1f2937;
+  --hero: #18181b;
+  --hero-garis: rgba(107, 114, 128, 0.35);
+}
+
+/* Tema aktif via atribut data-tema pada <body> */
+body[data-tema="aman"] {
+  --aksen: #22c55e;
+  --aksen-15: rgba(34, 197, 94, 0.15);
+  --aksen-30: rgba(34, 197, 94, 0.35);
+  --atas: #0e3a28;
+  --hero: #0f2a1f;
+  --hero-garis: rgba(34, 197, 94, 0.32);
+}
+
+body[data-tema="waspada"] {
+  --aksen: #f5b400;
+  --aksen-15: rgba(245, 180, 0, 0.15);
+  --aksen-30: rgba(245, 180, 0, 0.38);
+  --atas: #8a5c00;
+  --hero: #3a2a05;
+  --hero-garis: rgba(245, 180, 0, 0.4);
+}
+
+body[data-tema="bahaya"] {
+  --aksen: #ff2d55;
+  --aksen-15: rgba(255, 45, 85, 0.15);
+  --aksen-30: rgba(255, 45, 85, 0.45);
+  --atas: #4a0f1d;
+  --hero: #2a0a12;
+  --hero-garis: rgba(255, 45, 85, 0.48);
+}
+
+body[data-tema="offline"] {
+  --aksen: #6b7280;
+  --aksen-15: rgba(107, 114, 128, 0.15);
+  --aksen-30: rgba(107, 114, 128, 0.32);
+  --atas: #1f2937;
+  --hero: #18181b;
+  --hero-garis: rgba(107, 114, 128, 0.32);
+}

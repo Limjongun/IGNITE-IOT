@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Riwayat Kejadian & Sensor — IGNITE Smart Safety System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body data-tema="aman">
+  <div class="kontainer">
+    <!-- ==================== HEADER ==================== -->
+    <header class="header">
+      <div class="brand">
+        <div class="brand-ikon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M13.2 2.5C13.2 2.5 19.2 7.4 19.2 13.7C19.2 18.2 15.9 21.8 11.7 21.8C7.6 21.8 5 18.7 5 15.1C5 12.6 6.3 10.4 7.7 8.8C7.7 10.6 8.8 11.8 10 11.8C10 8.1 11.8 4.5 13.2 2.5ZM11.8 20.1C13.4 20.1 14.5 18.7 14.5 17C14.5 15.3 13 13.9 11.5 12.6C9.9 14 8.8 15.2 8.8 16.8C8.8 18.6 10 20.1 11.8 20.1Z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-nama">IGNITE</div>
+          <div class="brand-sub">Riwayat Kejadian & Data Historis</div>
+        </div>
+      </div>
+
+      <div class="header-kanan">
+        <a href="/" class="tombol-kembali">← Kembali ke Dashboard</a>
+      </div>
+    </header>
+
+    <!-- ==================== GRAFIK TELEMETRI HISTORIS ==================== -->
+    <section class="bagian" aria-labelledby="judul-grafik">
+      <div class="bagian-header">
+        <div class="bagian-judul-grup">
+          <div class="bagian-ikon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 3v18h18" />
+              <path d="m19 9-5 5-4-4-3 3" />
+            </svg>
+          </div>
+          <div>
+            <h2 id="judul-grafik" class="bagian-judul">Grafik Historis Sensor</h2>
+            <p class="bagian-sub">Tren suhu ruangan & kadar asap dari SQLite</p>
+          </div>
+        </div>
+
+        <div class="grup-filter" role="group" aria-label="Rentang waktu grafik">
+          <button type="button" class="chip-filter" data-menit="15">15 Menit</button>
+          <button type="button" class="chip-filter aktif" data-menit="60">60 Menit</button>
+          <button type="button" class="chip-filter" data-menit="360">6 Jam</button>
+          <button type="button" class="chip-filter" data-menit="1440">24 Jam</button>
+        </div>
+      </div>
+
+      <div class="grid-grafik">
+        <div class="kartu">
+          <div class="kartu-atas">
+            <h3 class="kartu-judul">Suhu Ruangan (°C)</h3>
+            <span id="info-grafik-suhu" class="chip-kecil">--</span>
+          </div>
+          <div id="wadah-grafik-suhu" class="grafik-kosong">Memuat data...</div>
+        </div>
+
+        <div class="kartu">
+          <div class="kartu-atas">
+            <h3 class="kartu-judul">Kadar Asap (ADC)</h3>
+            <span id="info-grafik-asap" class="chip-kecil">--</span>
+          </div>
+          <div id="wadah-grafik-asap" class="grafik-kosong">Memuat data...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== LOG KEJADIAN LENGKAP ==================== -->
+    <section class="bagian" aria-labelledby="judul-riwayat">
+      <div class="bagian-header">
+        <div class="bagian-judul-grup">
+          <div class="bagian-ikon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 16v-4" />
+              <path d="M12 8h.01" />
+            </svg>
+          </div>
+          <div>
+            <h2 id="judul-riwayat" class="bagian-judul">Semua Log Kejadian</h2>
+            <p class="bagian-sub">Filter berdasarkan tingkat keparahan atau kategori</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="toolbar-riwayat">
+        <div class="grup-filter">
+          <button type="button" class="chip-filter aktif" data-level="">Semua Level</button>
+          <button type="button" class="chip-filter" data-level="info">Info</button>
+          <button type="button" class="chip-filter" data-level="waspada">Waspada</button>
+          <button type="button" class="chip-filter" data-level="bahaya">Bahaya</button>
+
+          <select id="filter-jenis" class="select-filter" aria-label="Filter kategori kejadian">
+            <option value="">Semua Kategori</option>
+            <option value="status">Status</option>
+            <option value="koneksi">Koneksi</option>
+            <option value="kontrol">Kontrol</option>
+            <option value="sensor">Sensor</option>
+          </select>
+        </div>
+
+        <a id="btn-ekspor-csv" href="/api/kejadian.csv" class="tombol-ekspor" download>
+          ⬇ Ekspor CSV
+        </a>
+      </div>
+
+      <div class="kartu kartu-log">
+        <div class="tabel-bungkus">
+          <table class="tabel-kejadian">
+            <thead>
+              <tr>
+                <th>Waktu</th>
+                <th>Level</th>
+                <th>Kategori</th>
+                <th>Kejadian</th>
+                <th>Detail</th>
+              </tr>
+            </thead>
+            <tbody id="tabel-body">
+              <tr>
+                <td colspan="5" class="log-kosong">Memuat riwayat kejadian...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div id="muat-lagi-bungkus" class="muat-lagi-bungkus" style="display: none;">
+          <button type="button" id="btn-muat-lagi" class="tombol-sekunder">
+            Muat lebih banyak
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/waktu.js"></script>
+  <script src="/js/riwayat.js"></script>
+</body>
+</html>

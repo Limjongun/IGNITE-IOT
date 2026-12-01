@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IGNITE — Smart Safety System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body data-tema="offline">
+  <div class="kontainer">
+    <!-- ==================== HEADER ==================== -->
+    <header class="header">
+      <div class="brand">
+        <div class="brand-ikon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M13.2 2.5C13.2 2.5 19.2 7.4 19.2 13.7C19.2 18.2 15.9 21.8 11.7 21.8C7.6 21.8 5 18.7 5 15.1C5 12.6 6.3 10.4 7.7 8.8C7.7 10.6 8.8 11.8 10 11.8C10 8.1 11.8 4.5 13.2 2.5ZM11.8 20.1C13.4 20.1 14.5 18.7 14.5 17C14.5 15.3 13 13.9 11.5 12.6C9.9 14 8.8 15.2 8.8 16.8C8.8 18.6 10 20.1 11.8 20.1Z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-nama">IGNITE</div>
+          <div class="brand-sub">Smart Safety System</div>
+        </div>
+      </div>
+
+      <div class="header-kanan">
+        <button
+          type="button"
+          id="btn-suara"
+          class="tombol-suara"
+          title="Aktifkan peringatan suara di browser saat status BAHAYA"
+          aria-pressed="false"
+        >
+          <span id="ikon-suara" aria-hidden="true">🔇</span>
+          <span id="teks-suara">Aktifkan Suara</span>
+        </button>
+
+        <div id="status-koneksi" class="status-koneksi offline">
+          <span class="titik-status" aria-hidden="true"></span>
+          <span id="teks-koneksi">PERANGKAT TERPUTUS</span>
+        </div>
+
+        <div class="pemisah-v" aria-hidden="true"></div>
+
+        <div class="pembaruan-box">
+          <span class="pembaruan-label">PEMBARUAN TERAKHIR</span>
+          <span id="pembaruan-terakhir" class="pembaruan-nilai">Menunggu data...</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ==================== HERO STATUS ==================== -->
+    <section class="hero" aria-label="Status sistem saat ini">
+      <div class="hero-kiri">
+        <div id="hero-ikon" class="hero-ikon" aria-hidden="true">
+          <!-- Ikon diisi dinamis oleh app.js -->
+        </div>
+        <div>
+          <div class="hero-label-kecil">STATUS SISTEM SAAT INI</div>
+          <h1 id="hero-status" class="hero-status" aria-live="assertive" aria-atomic="true">
+            OFFLINE
+          </h1>
+          <p id="hero-subjudul" class="hero-subjudul">
+            Menunggu data telemetri pertama dari perangkat ESP32...
+          </p>
+        </div>
+      </div>
+
+      <div class="hero-kanan">
+        <a href="#kartu-zona" class="hero-metrik hero-metrik-link">
+          <span class="hero-metrik-label">Area Terpantau</span>
+          <span class="hero-metrik-nilai">
+            <span id="jumlah-area">1 Area</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </span>
+        </a>
+
+        <div class="hero-metrik">
+          <span class="hero-metrik-label">Status Alarm</span>
+          <span class="hero-metrik-nilai">
+            <span id="alarm-pill" class="alarm-pill" data-alarm="offline">
+              <span class="alarm-dot" aria-hidden="true"></span>
+              <span id="status-alarm">Terputus</span>
+            </span>
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PEMANTAUAN SENSOR ==================== -->
+    <section id="bagian-sensor" class="bagian offline-dim" aria-labelledby="judul-sensor">
+      <div class="bagian-header">
+        <div class="bagian-judul-grup">
+          <div class="bagian-ikon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 16v-4" />
+              <path d="M12 8h.01" />
+            </svg>
+          </div>
+          <div>
+            <h2 id="judul-sensor" class="bagian-judul">Pemantauan Sensor</h2>
+            <p class="bagian-sub">Data langsung dari area utama</p>
+          </div>
+        </div>
+        <div id="sensor-waktu" class="bagian-info-kanan">Belum ada data</div>
+      </div>
+
+      <div id="banner-offline" class="banner-offline" role="status">
+        <span>⚠ Perangkat sedang terputus. Angka di bawah adalah pembacaan terakhir yang diterima (bukan data realtime).</span>
+        <strong id="banner-offline-waktu"></strong>
+      </div>
+
+      <div class="grid-3">
+        <!-- Kartu 1: Suhu Ruangan -->
+        <article class="kartu kartu-sensor">
+          <div class="kartu-atas">
+            <h3 class="kartu-judul">Suhu Ruangan</h3>
+            <span id="chip-lembap" class="chip-kecil" title="Kelembapan udara DHT22">💧 --%</span>
+          </div>
+
+          <div id="gauge-suhu" class="gauge-bungkus">
+            <svg viewBox="0 0 120 72" class="gauge" aria-label="Gauge suhu ruangan">
+              <path class="gauge-latar" d="M10 62 A50 50 0 0 1 110 62" pathLength="100" />
+              <path
+                class="gauge-nilai offline"
+                d="M10 62 A50 50 0 0 1 110 62"
+                pathLength="100"
+                stroke-dasharray="0 100"
+              />
+              <g class="gauge-penanda"></g>
+            </svg>
+            <div class="gauge-tengah">
+              <div class="gauge-angka">
+                <span id="nilai-suhu">--</span><span class="gauge-satuan">°C</span>
+              </div>
+              <span id="label-suhu" class="gauge-status-pil offline">Offline</span>
+            </div>
+          </div>
+
+          <div class="gauge-skala">
+            <span>0°C</span>
+            <span id="skala-ambang-suhu" class="gauge-skala-ambang">Ambang 40° / 50°</span>
+            <span>100°C</span>
+          </div>
+        </article>
+
+        <!-- Kartu 2: Kadar Asap -->
+        <article class="kartu kartu-sensor">
+          <div class="kartu-atas">
+            <h3 class="kartu-judul">Kadar Asap</h3>
+            <span id="chip-delta-asap" class="chip-kecil" title="Perubahan dibanding 60 detik lalu">— 0</span>
+          </div>
+
+          <div id="gauge-asap" class="gauge-bungkus">
+            <svg viewBox="0 0 120 72" class="gauge" aria-label="Gauge kadar asap ADC">
+              <path class="gauge-latar" d="M10 62 A50 50 0 0 1 110 62" pathLength="100" />
+              <path
+                class="gauge-nilai offline"
+                d="M10 62 A50 50 0 0 1 110 62"
+                pathLength="100"
+                stroke-dasharray="0 100"
+              />
+              <g class="gauge-penanda"></g>
+            </svg>
+            <div class="gauge-tengah">
+              <div class="gauge-angka">
+                <span id="nilai-asap">--</span><span class="gauge-satuan">ADC</span>
+              </div>
+              <span id="label-asap" class="gauge-status-pil offline">Offline</span>
+            </div>
+          </div>
+
+          <div class="gauge-skala">
+            <span>0</span>
+            <span id="skala-ambang-asap" class="gauge-skala-ambang">Ambang 2000 ADC</span>
+            <span>4095</span>
+          </div>
+        </article>
+
+        <!-- Kartu 3: Status per Zona -->
+        <article id="kartu-zona" class="kartu">
+          <div class="kartu-atas">
+            <h3 class="kartu-judul">Status per Zona</h3>
+            <span id="chip-firmware" class="chip-kecil">ESP32</span>
+          </div>
+
+          <div id="daftar-zona" class="daftar-zona">
+            <!-- Diisi dinamis oleh app.js -->
+          </div>
+
+          <div class="zona-catatan-sensor">
+            <div class="mini-stat">
+              <div class="mini-stat-label">Posisi Ventilasi</div>
+              <div id="stat-ventilasi" class="mini-stat-nilai">--°</div>
+            </div>
+            <div class="mini-stat">
+              <div class="mini-stat-label">Uptime Perangkat</div>
+              <div id="stat-uptime" class="mini-stat-nilai">--</div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ==================== KONTROL DARURAT ==================== -->
+    <section class="bagian" aria-labelledby="judul-kontrol">
+      <div class="bagian-header">
+        <div class="bagian-judul-grup">
+          <div class="bagian-ikon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 16v-4" />
+              <path d="M12 8h.01" />
+            </svg>
+          </div>
+          <div>
+            <h2 id="judul-kontrol" class="bagian-judul">Kontrol Darurat</h2>
+            <p class="bagian-sub">Kendalikan perangkat secara manual (aturan keselamatan tetap aktif di ESP32)</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <!-- Tombol 1: Pompa Air / Relay -->
+        <button type="button" id="btn-pompa" class="tombol-kontrol" data-aksi="pompa" disabled>
+          <div class="kontrol-atas">
+            <span class="kontrol-perangkat">Pompa Air / Relay</span>
+            <span class="kontrol-ikon-power" aria-hidden="true"></span>
+          </div>
+          <div class="kontrol-aksi" id="label-btn-pompa">Nyalakan Pompa</div>
+          <div class="kontrol-ket" id="ket-btn-pompa">Menunggu status perangkat...</div>
+        </button>
+
+        <!-- Tombol 2: Ventilasi / Servo -->
+        <button type="button" id="btn-ventilasi" class="tombol-kontrol" data-aksi="ventilasi" disabled>
+          <div class="kontrol-atas">
+            <span class="kontrol-perangkat">Ventilasi / Servo</span>
+            <span class="kontrol-ikon-power" aria-hidden="true"></span>
+          </div>
+          <div class="kontrol-aksi" id="label-btn-ventilasi">Buka Ventilasi</div>
+          <div class="kontrol-ket" id="ket-btn-ventilasi">Menunggu status perangkat...</div>
+        </button>
+
+        <!-- Tombol 3: Alarm / Buzzer -->
+        <button type="button" id="btn-alarm" class="tombol-kontrol" data-aksi="alarm" disabled>
+          <div class="kontrol-atas">
+            <span class="kontrol-perangkat">Alarm / Buzzer</span>
+            <span class="kontrol-ikon-power" aria-hidden="true"></span>
+          </div>
+          <div class="kontrol-aksi" id="label-btn-alarm">Senyapkan Alarm</div>
+          <div class="kontrol-ket" id="ket-btn-alarm">Hanya aktif saat alarm berbunyi</div>
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== LOG KEJADIAN ==================== -->
+    <section class="bagian" aria-labelledby="judul-log">
+      <div class="bagian-header">
+        <div class="bagian-judul-grup">
+          <div class="bagian-ikon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 16v-4" />
+              <path d="M12 8h.01" />
+            </svg>
+          </div>
+          <div>
+            <h2 id="judul-log" class="bagian-judul">Log Kejadian</h2>
+            <p class="bagian-sub">Aktivitas terbaru sistem</p>
+          </div>
+        </div>
+
+        <a href="/riwayat.html" class="tautan-lihat-semua">
+          <span>Lihat semua</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        </a>
+      </div>
+
+      <div class="kartu kartu-log">
+        <ul id="daftar-log" class="daftar-log">
+          <li class="log-kosong">Belum ada catatan kejadian.</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+
+  <!-- Wadah Toast -->
+  <div id="toast-wadah" class="toast-wadah" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/waktu.js"></script>
+  <script src="/js/gauge.js"></script>
+  <script src="/js/kontrol.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
