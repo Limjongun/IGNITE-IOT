@@ -143,6 +143,19 @@ function buatSimulator(opsi = {}) {
       state.suhu = Math.round((29.0 + (jitter ? (Math.random() - 0.5) * 1.2 : 0)) * 10) / 10;
       state.kelembapan = 55.0;
       state.dht_ok = true;
+    } else if (nama === 'pra_waspada' || nama === 'pra') {
+      // Di bawah ambang keras ESP32 (2000 ADC / 50°C), untuk demo deteksi dini AI
+      state.nilaiAsap = Math.min(1940, 1620 + j(80));
+      state.suhu = Math.round((41.5 + (jitter ? (Math.random() - 0.5) * 1.0 : 0)) * 10) / 10;
+      state.kelembapan = 41.0;
+      state.dht_ok = true;
+    } else if (nama === 'lonjakan') {
+      // Ramp naik bertahap setiap detik untuk demo Regresi Linear (ETA) & Z-Score Anomali
+      const baseAsap = state.nilaiAsap < 900 || state.nilaiAsap >= 1920 ? 950 : state.nilaiAsap + 140;
+      state.nilaiAsap = Math.min(1920, baseAsap);
+      state.suhu = Math.min(47.5, Math.round((Math.max(33, state.suhu) + 0.9) * 10) / 10);
+      state.kelembapan = Math.max(35, state.kelembapan - 1);
+      state.dht_ok = true;
     } else if (nama === 'asap_saja' || nama === 'asap') {
       state.nilaiAsap = Math.min(4095, 2730 + j(120));
       state.suhu = 31.5;
@@ -373,7 +386,7 @@ function buatSimulator(opsi = {}) {
     }, intervalMs);
 
     if (state.skenario === 'demo' && !demoTimer) {
-      const urutan = ['aman', 'asap_saja', 'suhu_saja', 'bahaya', 'aman'];
+      const urutan = ['aman', 'pra_waspada', 'asap_saja', 'suhu_saja', 'bahaya', 'aman'];
       let idx = 0;
       state._demoStep = urutan[0];
       demoTimer = setInterval(() => {
@@ -427,7 +440,7 @@ if (require.main === module) {
   console.log(`  Broker     : ${args.broker}`);
   console.log(`  Topik      : ${args.prefix}/${args.deviceId}/...`);
   console.log(`  Skenario   : ${args.skenario.toUpperCase()} | Pompa: ${args.fiturPompa}`);
-  console.log(`  Perintah   : aman | asap_saja | suhu_saja | bahaya | dht | rusak | quit`);
+  console.log(`  Perintah   : aman | pra | lonjakan | asap_saja | suhu_saja | bahaya | dht | rusak | quit`);
   console.log(`========================================================`);
 
   const sim = buatSimulator(args);
@@ -438,7 +451,7 @@ if (require.main === module) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     rl.on('line', async (line) => {
       const cmd = line.trim().toLowerCase();
-      if (['aman', 'asap', 'asap_saja', 'suhu', 'suhu_saja', 'panas', 'bahaya', 'api', 'dht', 'dht_error'].includes(cmd)) {
+      if (['aman', 'pra', 'pra_waspada', 'lonjakan', 'asap', 'asap_saja', 'suhu', 'suhu_saja', 'panas', 'bahaya', 'api', 'dht', 'dht_error'].includes(cmd)) {
         sim.terapkanSkenario(cmd);
         sim.publishTelemetri();
         console.log(`[SIM] Skenario diganti ke: ${cmd.toUpperCase()} (status=${sim.state.status})`);

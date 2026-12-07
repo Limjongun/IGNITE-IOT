@@ -7,6 +7,7 @@ require('dotenv').config({ path: path.resolve(__dirname, '..', '.env') });
 
 const { buatDb } = require('./db');
 const { buatManajerKejadian } = require('./kejadian');
+const { buatMesinAi } = require('./ai');
 const { mulaiMqtt } = require('./mqtt');
 const { mulaiWatchdog } = require('./watchdog');
 const { buatRouter } = require('./routes');
@@ -44,12 +45,14 @@ function buatServer(opsi = {}) {
 
   const db = buatDb(dbPath, perangkat);
   const kejadian = buatManajerKejadian({ db, io, perangkatKonfig: perangkat });
+  const ai = buatMesinAi({ aiDir: opsi.aiDir });
   const mqttClient = mulaiMqtt({
     url: mqttUrl,
     prefix: mqttPrefix,
     db,
     io,
     kejadian,
+    ai,
     perangkat,
     ackTimeoutMs,
   });
@@ -76,7 +79,7 @@ function buatServer(opsi = {}) {
   const retensiTimer = setInterval(jalankanRetensi, 24 * 60 * 60 * 1000);
   if (typeof retensiTimer.unref === 'function') retensiTimer.unref();
 
-  app.use('/api', buatRouter({ db, mqttClient, kejadian, perangkat }));
+  app.use('/api', buatRouter({ db, mqttClient, kejadian, ai, perangkat }));
 
   io.on('connection', (socket) => {
     console.log(`[WS] Browser terhubung (${socket.id})`);
@@ -108,7 +111,7 @@ function buatServer(opsi = {}) {
     db.tutup();
   }
 
-  return { app, server, io, db, mqttClient, kejadian, mulai, hentikan };
+  return { app, server, io, db, ai, mqttClient, kejadian, mulai, hentikan };
 }
 
 if (require.main === module) {

@@ -9,6 +9,7 @@
     "dev": "node --watch src/index.js",
     "simulasi": "node ../tools/simulasi.js",
     "demo": "node ../tools/demo-lokal.js",
+    "train:ai": "node ../ai/train.js",
     "test:e2e": "node ../tools/test-e2e.js"
   },
   "dependencies": {

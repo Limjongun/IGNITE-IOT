@@ -13,6 +13,7 @@
     "demo": "node tools/demo-lokal.js",
     "broker": "node tools/broker-lokal.js 1883",
     "simulasi": "node tools/simulasi.js",
+    "train:ai": "node ai/train.js",
     "test": "node tools/test-e2e.js"
   },
   "keywords": [

@@ -63,7 +63,7 @@ function normalisasiTelemetri(d) {
   };
 }
 
-function mulaiMqtt({ url, prefix, db, io, kejadian, perangkat, ackTimeoutMs = 3000 }) {
+function mulaiMqtt({ url, prefix, db, io, kejadian, ai, perangkat, ackTimeoutMs = 3000 }) {
   const cleanPrefix = prefix.replace(/\/+$/, '');
   const client = mqtt.connect(url, {
     reconnectPeriod: 3000,
@@ -135,7 +135,15 @@ function mulaiMqtt({ url, prefix, db, io, kejadian, perangkat, ackTimeoutMs = 30
       const bersih = normalisasiTelemetri(data);
       kejadian.tanganiTelemetri(deviceId, ts, bersih);
       db.simpanTelemetri(deviceId, ts, bersih);
-      io.emit('telemetri', { device_id: deviceId, ts, ...bersih });
+
+      let hasilAi = null;
+      if (ai) {
+        const infoDev = db.getPerangkat(deviceId)?.info || null;
+        hasilAi = ai.analisis(deviceId, ts, bersih, infoDev);
+        kejadian.tanganiAnomaliAi(deviceId, ts, bersih, hasilAi);
+      }
+
+      io.emit('telemetri', { device_id: deviceId, ts, ...bersih, ai: hasilAi });
       return;
     }
 

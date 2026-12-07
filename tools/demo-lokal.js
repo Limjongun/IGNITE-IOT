@@ -36,13 +36,13 @@ async function main() {
   });
 
   console.log(`\n[DEMO] Buka http://localhost:${port} di browser Anda.`);
-  console.log('[DEMO] Ketik: aman | asap_saja | suhu_saja | bahaya | dht | rusak | quit lalu Enter.\n');
+  console.log('[DEMO] Ketik: aman | pra | lonjakan | asap_saja | suhu_saja | bahaya | dht | rusak | quit lalu Enter.\n');
 
   if (process.stdin.isTTY) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     rl.on('line', async (line) => {
       const cmd = line.trim().toLowerCase();
-      if (['aman', 'asap', 'asap_saja', 'suhu', 'suhu_saja', 'panas', 'bahaya', 'api', 'dht', 'dht_error'].includes(cmd)) {
+      if (['aman', 'pra', 'pra_waspada', 'lonjakan', 'asap', 'asap_saja', 'suhu', 'suhu_saja', 'panas', 'bahaya', 'api', 'dht', 'dht_error'].includes(cmd)) {
         sim.terapkanSkenario(cmd);
         sim.publishTelemetri();
         console.log(`[DEMO] Skenario -> ${cmd.toUpperCase()} (status=${sim.state.status})`);

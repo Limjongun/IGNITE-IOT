@@ -325,6 +325,50 @@ async function main() {
       });
     });
 
+    // Skenario 12 (AI): Model ML terlatih, klasifikasi PRA_WASPADA, anomali Z-Score & prediksi ETA
+    await uji('Skenario 12 (AI): Klasifikasi ML, deteksi anomali Z-Score, prediksi ETA & /api/ai/model', async () => {
+      const { status: sMod, body: bMod } = await fetchJson(`${baseUrl}/api/ai/model`);
+      assert.strictEqual(sMod, 200);
+      assert.ok(bMod.model.algoritma.includes('Logistic Regression'));
+      assert.ok(bMod.evaluasi.model_utama.holdout.accuracy >= 0.9);
+      assert.strictEqual(bMod.evaluasi.model_utama.holdout.confusion_matrix.length, 5);
+
+      // Kumpulkan baseline AMAN stabil (>= 5 titik)
+      sim.terapkanSkenario('aman', { jitter: false });
+      for (let i = 0; i < 5; i++) {
+        sim.publishTelemetri();
+        await sleep(320);
+      }
+      const snapAman = (await fetchJson(`${baseUrl}/api/snapshot`)).body;
+      assert.ok(snapAman.ai_model);
+      assert.strictEqual(snapAman.perangkat[0].ai.kelas, 'AMAN');
+      assert.ok(snapAman.perangkat[0].ai.skor_risiko < 30);
+
+      // Lonjakan dini DI BAWAH ambang ESP32 (1620 ADC < 2000, 41.5°C < 50°C)
+      sim.terapkanSkenario('pra_waspada', { jitter: false });
+      sim.publishTelemetri();
+      const snapPra = await tungguKondisi(async () => {
+        const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
+        const ai = body.perangkat[0]?.ai;
+        return ai && ai.anomali.terdeteksi && ai.kelas === 'PRA_WASPADA' ? body : null;
+      });
+      assert.strictEqual(snapPra.perangkat[0].telemetri.status, 'AMAN'); // ESP32 tetap AMAN
+      assert.strictEqual(snapPra.perangkat[0].ai.kelas, 'PRA_WASPADA');  // AI tangkap peringatan dini!
+      assert.ok(snapPra.perangkat[0].ai.anomali.z_asap >= 2.5);
+      assert.ok(snapPra.perangkat[0].ai.prediksi.laju_asap_per_detik > 0);
+      assert.ok(snapPra.perangkat[0].ai.prediksi.eta_asap_detik > 0);
+      assert.ok(snapPra.perangkat[0].ai.skor_risiko >= 35);
+
+      // Pastikan log kejadian jenis=ai tercatat
+      const { body: bLogAi } = await fetchJson(`${baseUrl}/api/kejadian?jenis=ai`);
+      assert.ok(bLogAi.items.some((k) => k.judul.includes('Anomali Sensor')));
+
+      // Kembalikan ke AMAN sebelum lanjut uji restart
+      sim.terapkanSkenario('aman', { jitter: false });
+      sim.publishTelemetri();
+      await sleep(250);
+    });
+
     // Skenario 9: Server restart -> status & info retained tetap benar
     await uji('Skenario 9: Server restart mempertahankan status & pesan retained', async () => {
       await serverInstance.hentikan();

@@ -39,6 +39,7 @@
   const state = {
     perangkat: [],
     kejadian: [],
+    aiModel: null,
     bufferAsap: [], // { ts, nilaiAsap } selama 65 detik terakhir untuk chip delta 60 dtk
     temaSebelumnya: 'offline',
     suaraAktif: false,
@@ -81,6 +82,28 @@
   const btnSuara = document.getElementById('btn-suara');
   const elIkonSuara = document.getElementById('ikon-suara');
   const elTeksSuara = document.getElementById('teks-suara');
+
+  // Referensi elemen Panel Analisis AI
+  const elBagianAi = document.getElementById('bagian-ai');
+  const elChipAiModel = document.getElementById('chip-ai-model');
+  const elAiBadgeKelas = document.getElementById('ai-badge-kelas');
+  const elAiSkorRisiko = document.getElementById('ai-skor-risiko');
+  const elAiKategoriRisiko = document.getElementById('ai-kategori-risiko');
+  const elAiConfidence = document.getElementById('ai-confidence');
+  const elAiBarIsi = document.getElementById('ai-bar-isi');
+  const elAiProbList = document.getElementById('ai-prob-list');
+  const elAiPredSuhu = document.getElementById('ai-pred-suhu');
+  const elAiLajuSuhu = document.getElementById('ai-laju-suhu');
+  const elAiPredAsap = document.getElementById('ai-pred-asap');
+  const elAiLajuAsap = document.getElementById('ai-laju-asap');
+  const elAiEta = document.getElementById('ai-eta');
+  const elAiBadgeAnomali = document.getElementById('ai-badge-anomali');
+  const elAiZAsap = document.getElementById('ai-z-asap');
+  const elAiZSuhu = document.getElementById('ai-z-suhu');
+  const elAiKetAnomali = document.getElementById('ai-ket-anomali');
+  const elAiBuffer = document.getElementById('ai-buffer');
+  const elAiRekomendasi = document.getElementById('ai-rekomendasi');
+  const elAiRekomendasiTeks = document.getElementById('ai-rekomendasi-teks');
 
   function getPerangkatUtama() {
     return state.perangkat[0] || null;
@@ -447,11 +470,144 @@
     }
   }
 
+  function renderAi(dev) {
+    if (!elBagianAi) return;
+    const online = Boolean(dev?.online);
+    const ai = dev?.ai || null;
+    elBagianAi.classList.toggle('offline-dim', !online);
+
+    if (state.aiModel?.evaluasi?.holdout_accuracy) {
+      const acc = (state.aiModel.evaluasi.holdout_accuracy * 100).toFixed(1);
+      elChipAiModel.textContent = `Softmax ML · Akurasi ${acc}%`;
+    }
+
+    if (!ai) {
+      elAiBadgeKelas.className = 'badge-status offline';
+      elAiBadgeKelas.textContent = 'OFFLINE';
+      elAiSkorRisiko.textContent = '--';
+      elAiKategoriRisiko.textContent = 'Menunggu data';
+      elAiConfidence.textContent = 'Keyakinan --%';
+      elAiBarIsi.style.width = '0%';
+      elAiBarIsi.className = 'ai-bar-isi';
+      elAiProbList.innerHTML = '';
+      elAiPredSuhu.textContent = '--°C';
+      elAiLajuSuhu.textContent = '0.00°C/dtk';
+      elAiPredAsap.textContent = '-- ADC';
+      elAiLajuAsap.textContent = '0.0 ADC/dtk';
+      elAiEta.className = 'ai-eta-box';
+      elAiEta.textContent = 'Menunggu minimal 3 sampel telemetri untuk menghitung tren...';
+      elAiBadgeAnomali.className = 'badge-status offline';
+      elAiBadgeAnomali.textContent = 'OFFLINE';
+      elAiZAsap.textContent = '0.00';
+      elAiZSuhu.textContent = '0.00';
+      elAiKetAnomali.textContent = 'Mengumpulkan baseline 60 dtk...';
+      elAiBuffer.textContent = '0/60';
+      elAiRekomendasi.className = 'ai-rekomendasi info';
+      elAiRekomendasiTeks.textContent = 'Menunggu data telemetri pertama dari ESP32...';
+      return;
+    }
+
+    const labelKelas = {
+      AMAN: 'AMAN',
+      PRA_WASPADA: 'PRA-WASPADA',
+      ASAP_SAJA: 'ASAP SAJA',
+      SUHU_SAJA: 'SUHU SAJA',
+      BAHAYA: 'BAHAYA',
+    };
+    const temaKelas = !online
+      ? 'offline'
+      : ai.kelas === 'BAHAYA'
+        ? 'bahaya'
+        : ai.kelas === 'AMAN'
+          ? 'aman'
+          : 'waspada';
+
+    elAiBadgeKelas.className = `badge-status ${temaKelas}`;
+    elAiBadgeKelas.textContent = labelKelas[ai.kelas] || ai.kelas;
+
+    elAiSkorRisiko.textContent = String(ai.skor_risiko);
+    elAiKategoriRisiko.textContent = `Risiko ${ai.kategori_risiko}`;
+    elAiConfidence.textContent = `Keyakinan ${ai.confidence.toFixed(1)}%`;
+
+    const kelasBar =
+      ai.skor_risiko >= 80
+        ? 'kritis'
+        : ai.skor_risiko >= 55
+          ? 'tinggi'
+          : ai.skor_risiko >= 25
+            ? 'sedang'
+            : '';
+    elAiBarIsi.className = `ai-bar-isi ${kelasBar}`.trim();
+    elAiBarIsi.style.width = `${Math.max(2, ai.skor_risiko)}%`;
+
+    // Tampilkan 3 kelas dengan probabilitas tertinggi
+    elAiProbList.innerHTML = '';
+    const sortedProbs = Object.entries(ai.probabilitas || {})
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3);
+    for (const [k, v] of sortedProbs) {
+      const chip = document.createElement('span');
+      chip.className = `ai-prob-chip ${k === ai.kelas ? 'utama' : ''}`.trim();
+      chip.textContent = `${labelKelas[k] || k} ${Number(v).toFixed(0)}%`;
+      elAiProbList.appendChild(chip);
+    }
+
+    // Prediksi +60 detik (Regresi Linear OLS)
+    const p = ai.prediksi;
+    const tandaS = p.laju_suhu_per_detik > 0 ? '+' : '';
+    const tandaA = p.laju_asap_per_detik > 0 ? '+' : '';
+    elAiPredSuhu.textContent = `${Number(p.suhu_60d).toFixed(1)}°C`;
+    elAiLajuSuhu.textContent = `${tandaS}${Number(p.laju_suhu_per_detik).toFixed(2)}°C/dtk · ${p.arah_suhu}`;
+    elAiPredAsap.textContent = `${p.asap_60d} ADC`;
+    elAiLajuAsap.textContent = `${tandaA}${Number(p.laju_asap_per_detik).toFixed(1)} ADC/dtk · ${p.arah_asap}`;
+
+    if (p.eta_asap_detik !== null || p.eta_suhu_detik !== null) {
+      const parts = [];
+      if (p.eta_asap_detik !== null) parts.push(`asap ±${p.eta_asap_detik} dtk`);
+      if (p.eta_suhu_detik !== null) parts.push(`suhu ±${p.eta_suhu_detik} dtk`);
+      elAiEta.className = 'ai-eta-box peringatan';
+      elAiEta.textContent = `⚠ Estimasi tembus ambang: ${parts.join(' · ')}`;
+    } else if (ai.sampel_buffer < 3) {
+      elAiEta.className = 'ai-eta-box';
+      elAiEta.textContent = `Mengumpulkan sampel tren (${ai.sampel_buffer}/3)...`;
+    } else {
+      elAiEta.className = 'ai-eta-box';
+      elAiEta.textContent = 'Tidak ada tren cepat mendekati ambang dalam 10 menit.';
+    }
+
+    // Deteksi anomali Z-Score
+    const an = ai.anomali;
+    elAiZAsap.textContent = Number(an.z_asap).toFixed(2);
+    elAiZSuhu.textContent = Number(an.z_suhu).toFixed(2);
+    elAiBuffer.textContent = `${ai.sampel_buffer}/${ai.maks_buffer}`;
+
+    if (!online) {
+      elAiBadgeAnomali.className = 'badge-status offline';
+      elAiBadgeAnomali.textContent = 'OFFLINE';
+    } else if (an.terdeteksi) {
+      elAiBadgeAnomali.className = 'badge-status bahaya';
+      elAiBadgeAnomali.textContent = 'ANOMALI';
+    } else {
+      elAiBadgeAnomali.className = 'badge-status aman';
+      elAiBadgeAnomali.textContent = 'NORMAL';
+    }
+    elAiKetAnomali.textContent =
+      ai.sampel_buffer < 5 && !an.terdeteksi
+        ? `Baseline awal (${ai.sampel_buffer}/5 sampel)...`
+        : an.alasan;
+
+    // Bar Rekomendasi AI
+    const rek = ai.rekomendasi || { level: 'info', teks: '-' };
+    elAiRekomendasi.className = `ai-rekomendasi ${rek.level || 'info'}`;
+    elAiRekomendasiTeks.textContent = rek.teks;
+  }
+
   function renderSemua() {
     const dev = getPerangkatUtama();
     renderSemuaPenandaAmbang(dev);
     renderHeaderDanHero(dev);
     renderSensor(dev);
+    renderAi(dev);
     renderWaktu();
     kontrol.render();
     renderLog();
@@ -465,6 +621,7 @@
       const snap = await res.json();
       state.perangkat = Array.isArray(snap.perangkat) ? snap.perangkat : [];
       state.kejadian = Array.isArray(snap.kejadian) ? snap.kejadian : [];
+      state.aiModel = snap.ai_model || null;
 
       const utama = getPerangkatUtama();
       if (utama?.telemetri?.ts && Number.isInteger(utama.telemetri.nilaiAsap)) {
@@ -504,6 +661,7 @@
     dev.status = data.status;
     dev.terakhir_dilihat = data.ts;
     dev.telemetri = data;
+    if (data.ai) dev.ai = data.ai;
 
     if (dev === getPerangkatUtama()) {
       catatBufferAsap(data.ts, data.nilaiAsap);
@@ -511,6 +669,7 @@
 
     renderHeaderDanHero(getPerangkatUtama());
     renderSensor(getPerangkatUtama());
+    renderAi(getPerangkatUtama());
     renderWaktu();
     kontrol.render();
   });
@@ -524,6 +683,7 @@
 
     renderHeaderDanHero(getPerangkatUtama());
     renderSensor(getPerangkatUtama());
+    renderAi(getPerangkatUtama());
     renderWaktu();
     kontrol.render();
   });

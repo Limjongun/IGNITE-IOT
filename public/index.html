@@ -211,6 +211,124 @@
       </div>
     </section>
 
+    <!-- ==================== ANALISIS AI (REALTIME) ==================== -->
+    <section id="bagian-ai" class="bagian offline-dim" aria-labelledby="judul-ai">
+      <div class="bagian-header">
+        <div class="bagian-judul-grup">
+          <div class="bagian-ikon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2a4 4 0 0 1 4 4v1a3 3 0 0 1 3 3v1a2 2 0 0 1 2 2v1a2 2 0 0 1-2 2h-1v2a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4v-2H5a2 2 0 0 1-2-2v-1a2 2 0 0 1 2-2v-1a3 3 0 0 1 3-3V6a4 4 0 0 1 4-4z"/>
+              <path d="M9 12h.01"/>
+              <path d="M15 12h.01"/>
+            </svg>
+          </div>
+          <div>
+            <h2 id="judul-ai" class="bagian-judul">Analisis AI (Realtime)</h2>
+            <p class="bagian-sub">Klasifikasi Machine Learning, prediksi tren 60 detik &amp; deteksi anomali dari data ESP32</p>
+          </div>
+        </div>
+        <a
+          id="chip-ai-model"
+          href="/api/ai/model"
+          target="_blank"
+          rel="noopener"
+          class="chip-kecil chip-link"
+          title="Lihat metadata, akurasi & confusion matrix model ML (JSON)"
+        >
+          Softmax ML · Memuat...
+        </a>
+      </div>
+
+      <div class="grid-3">
+        <!-- Kartu AI 1: Klasifikasi & Skor Risiko ML -->
+        <article class="kartu kartu-ai">
+          <div class="kartu-atas">
+            <h3 class="kartu-judul">Risiko &amp; Klasifikasi ML</h3>
+            <span id="ai-badge-kelas" class="badge-status offline">OFFLINE</span>
+          </div>
+
+          <div class="ai-risiko-utama">
+            <div>
+              <span id="ai-skor-risiko" class="ai-angka-besar">--</span><span class="ai-satuan-besar">%</span>
+            </div>
+            <div class="ai-risiko-meta">
+              <div id="ai-kategori-risiko" class="ai-kategori">Menunggu data</div>
+              <div id="ai-confidence" class="ai-sub-kecil">Keyakinan --%</div>
+            </div>
+          </div>
+
+          <div class="ai-bar-latar" aria-hidden="true">
+            <div id="ai-bar-isi" class="ai-bar-isi" style="width: 0%;"></div>
+          </div>
+
+          <div id="ai-prob-list" class="ai-prob-list">
+            <!-- Top probabilitas kelas diisi oleh app.js -->
+          </div>
+        </article>
+
+        <!-- Kartu AI 2: Prediksi Tren 60 Detik (Regresi Linear) -->
+        <article class="kartu kartu-ai">
+          <div class="kartu-atas">
+            <h3 class="kartu-judul">Prediksi +60 Detik</h3>
+            <span class="chip-kecil">Regresi Linear</span>
+          </div>
+
+          <div class="ai-dua-kolom">
+            <div class="mini-stat">
+              <div class="mini-stat-label">Proyeksi Suhu</div>
+              <div id="ai-pred-suhu" class="ai-nilai-sedang">--°C</div>
+              <div id="ai-laju-suhu" class="ai-sub-kecil">0.00°C/dtk</div>
+            </div>
+            <div class="mini-stat">
+              <div class="mini-stat-label">Proyeksi Asap</div>
+              <div id="ai-pred-asap" class="ai-nilai-sedang">-- ADC</div>
+              <div id="ai-laju-asap" class="ai-sub-kecil">0.0 ADC/dtk</div>
+            </div>
+          </div>
+
+          <div id="ai-eta" class="ai-eta-box">
+            Menunggu minimal 3 sampel telemetri untuk menghitung tren...
+          </div>
+        </article>
+
+        <!-- Kartu AI 3: Deteksi Anomali Dini (Rolling Z-Score) -->
+        <article class="kartu kartu-ai">
+          <div class="kartu-atas">
+            <h3 class="kartu-judul">Deteksi Anomali</h3>
+            <span id="ai-badge-anomali" class="badge-status offline">OFFLINE</span>
+          </div>
+
+          <div class="ai-dua-kolom">
+            <div class="mini-stat">
+              <div class="mini-stat-label">Z-Score Asap</div>
+              <div id="ai-z-asap" class="ai-nilai-sedang">0.00</div>
+              <div class="ai-sub-kecil">Ambang ≥ 2,5</div>
+            </div>
+            <div class="mini-stat">
+              <div class="mini-stat-label">Z-Score Suhu</div>
+              <div id="ai-z-suhu" class="ai-nilai-sedang">0.00</div>
+              <div class="ai-sub-kecil">Ambang ≥ 2,5</div>
+            </div>
+          </div>
+
+          <div class="ai-anomali-bawah">
+            <span id="ai-ket-anomali" class="ai-sub-kecil">Mengumpulkan baseline 60 dtk...</span>
+            <span id="ai-buffer" class="chip-kecil">0/60</span>
+          </div>
+        </article>
+      </div>
+
+      <div id="ai-rekomendasi" class="ai-rekomendasi info" role="status">
+        <div class="ai-rekomendasi-kiri">
+          <span class="ai-rekomendasi-label">REKOMENDASI AI</span>
+          <span id="ai-rekomendasi-teks" class="ai-rekomendasi-teks">
+            Menunggu data telemetri pertama dari ESP32...
+          </span>
+        </div>
+        <span class="chip-kecil">Advisory · Alarm utama di ESP32</span>
+      </div>
+    </section>
+
     <!-- ==================== KONTROL DARURAT ==================== -->
     <section class="bagian" aria-labelledby="judul-kontrol">
       <div class="bagian-header">

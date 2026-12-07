@@ -1,0 +1,96 @@
+{
+  "versi": "1.0.0",
+  "algoritma": "Multinomial Logistic Regression (Softmax + L2)",
+  "fitur": [
+    "nilaiAsap",
+    "suhu",
+    "kelembapan",
+    "lajuAsap",
+    "lajuSuhu"
+  ],
+  "kelas": [
+    "AMAN",
+    "PRA_WASPADA",
+    "ASAP_SAJA",
+    "SUHU_SAJA",
+    "BAHAYA"
+  ],
+  "sumber_data": "sintetis_sensor_mq2_dht22_terkalibrasi_ambang",
+  "seed": 20261207,
+  "dilatih_pada": "2026-12-07T11:29:29.063Z",
+  "hyperparams": {
+    "epochs": 650,
+    "lr": 0.35,
+    "l2": 0.005
+  },
+  "train_loss": 0.2908,
+  "scaler": {
+    "mean": [
+      1704.4633,
+      45.1706,
+      40.7659,
+      19.3839,
+      0.3257
+    ],
+    "std": [
+      1125.7876,
+      15.0273,
+      14.8055,
+      31.5417,
+      0.4354
+    ]
+  },
+  "weights": [
+    [
+      -2.2547,
+      -1.7073,
+      1.4624,
+      -1.0234,
+      -0.886
+    ],
+    [
+      -0.8231,
+      -0.7724,
+      0.298,
+      0.6172,
+      0.8439
+    ],
+    [
+      2.6112,
+      -1.3987,
+      0.3227,
+      0.2428,
+      -0.8279
+    ],
+    [
+      -1.6606,
+      2.283,
+      -0.7398,
+      -0.3636,
+      0.1983
+    ],
+    [
+      2.1272,
+      1.5953,
+      -1.3432,
+      0.527,
+      0.6717
+    ]
+  ],
+  "bias": [
+    -1.6319,
+    1.9041,
+    0.2458,
+    0.0094,
+    -0.5274
+  ],
+  "ringkasan_evaluasi": {
+    "holdout_accuracy": 0.95,
+    "holdout_macro_f1": 0.9492,
+    "cv5_mean_accuracy": 0.962,
+    "cv5_std_accuracy": 0.0062,
+    "cv5_mean_macro_f1": 0.9615,
+    "jumlah_train": 1200,
+    "jumlah_test": 300
+  }
+}

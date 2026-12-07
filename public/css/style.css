@@ -442,9 +442,204 @@ body[data-tema="bahaya"] .hero {
   transition: opacity 0.35s ease, border-color 0.3s ease;
 }
 
-.offline-dim .kartu-sensor {
+.offline-dim .kartu-sensor,
+.offline-dim .kartu-ai {
   opacity: 0.58;
   filter: saturate(0.45);
+}
+
+/* ==========================================================================
+   PANEL ANALISIS AI (REALTIME)
+   ========================================================================== */
+.chip-link {
+  cursor: pointer;
+  transition: border-color 0.2s, color 0.2s;
+}
+
+.chip-link:hover {
+  border-color: var(--aksen);
+  color: var(--teks);
+}
+
+.kartu-ai {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ai-risiko-utama {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ai-angka-besar {
+  font-size: 2.15rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-satuan-besar {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--teks-redup);
+  margin-left: 2px;
+}
+
+.ai-risiko-meta {
+  text-align: right;
+}
+
+.ai-kategori {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--teks);
+}
+
+.ai-sub-kecil {
+  font-size: 0.72rem;
+  color: var(--teks-redup);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-bar-latar {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--radius-pil);
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.ai-bar-isi {
+  height: 100%;
+  border-radius: var(--radius-pil);
+  background: var(--normal);
+  transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.35s ease;
+}
+
+.ai-bar-isi.sedang {
+  background: var(--waspada);
+}
+
+.ai-bar-isi.tinggi {
+  background: #f97316;
+}
+
+.ai-bar-isi.kritis {
+  background: var(--abnormal);
+}
+
+.ai-prob-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.ai-prob-chip {
+  font-size: 0.69rem;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--kartu-garis);
+  color: var(--teks-redup);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-prob-chip.utama {
+  color: var(--teks);
+  border-color: var(--aksen-30);
+  background: var(--aksen-15);
+  font-weight: 600;
+}
+
+.ai-dua-kolom {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ai-nilai-sedang {
+  font-size: 1.12rem;
+  font-weight: 800;
+  margin: 2px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-eta-box {
+  margin-top: auto;
+  padding: 9px 11px;
+  border-radius: 8px;
+  font-size: 0.74rem;
+  color: var(--teks-redup);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--kartu-garis);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-eta-box.peringatan {
+  color: #fde047;
+  background: rgba(245, 180, 0, 0.12);
+  border-color: rgba(245, 180, 0, 0.35);
+  font-weight: 600;
+}
+
+.ai-anomali-bawah {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.ai-rekomendasi {
+  margin-top: 12px;
+  padding: 13px 18px;
+  border-radius: var(--radius-kartu);
+  background: var(--kartu);
+  border: 1px solid var(--kartu-garis);
+  border-left: 3px solid var(--normal);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  transition: border-color 0.3s ease, background-color 0.3s ease;
+}
+
+.ai-rekomendasi.waspada {
+  border-left-color: var(--waspada);
+  background: linear-gradient(90deg, rgba(245, 180, 0, 0.09) 0%, var(--kartu) 55%);
+}
+
+.ai-rekomendasi.bahaya {
+  border-left-color: var(--abnormal);
+  background: linear-gradient(90deg, rgba(239, 35, 60, 0.13) 0%, var(--kartu) 55%);
+}
+
+.ai-rekomendasi-kiri {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.ai-rekomendasi-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--aksen);
+  text-transform: uppercase;
+}
+
+.ai-rekomendasi-teks {
+  font-size: 0.85rem;
+  color: var(--teks-sekunder);
 }
 
 .banner-offline {

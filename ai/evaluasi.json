@@ -1,0 +1,132 @@
+{
+  "versi": "1.0.0",
+  "sumber_data": "sintetis_sensor_mq2_dht22_terkalibrasi_ambang",
+  "seed": 20261207,
+  "total_sampel": 1500,
+  "split": {
+    "train": 1200,
+    "test": 300,
+    "rasio": "80/20 stratified"
+  },
+  "kelas": [
+    "AMAN",
+    "PRA_WASPADA",
+    "ASAP_SAJA",
+    "SUHU_SAJA",
+    "BAHAYA"
+  ],
+  "fitur": [
+    "nilaiAsap",
+    "suhu",
+    "kelembapan",
+    "lajuAsap",
+    "lajuSuhu"
+  ],
+  "model_utama": {
+    "nama": "Multinomial Logistic Regression (Softmax + L2)",
+    "train_loss": 0.2908,
+    "holdout": {
+      "total": 300,
+      "benar": 285,
+      "accuracy": 0.95,
+      "macro_precision": 0.9508,
+      "macro_recall": 0.95,
+      "macro_f1": 0.9492,
+      "per_kelas": {
+        "AMAN": {
+          "precision": 0.9231,
+          "recall": 1,
+          "f1": 0.96,
+          "support": 60
+        },
+        "PRA_WASPADA": {
+          "precision": 0.9434,
+          "recall": 0.8333,
+          "f1": 0.885,
+          "support": 60
+        },
+        "ASAP_SAJA": {
+          "precision": 0.9365,
+          "recall": 0.9833,
+          "f1": 0.9593,
+          "support": 60
+        },
+        "SUHU_SAJA": {
+          "precision": 0.9508,
+          "recall": 0.9667,
+          "f1": 0.9587,
+          "support": 60
+        },
+        "BAHAYA": {
+          "precision": 1,
+          "recall": 0.9667,
+          "f1": 0.9831,
+          "support": 60
+        }
+      },
+      "confusion_matrix": [
+        [
+          60,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          5,
+          50,
+          2,
+          3,
+          0
+        ],
+        [
+          0,
+          1,
+          59,
+          0,
+          0
+        ],
+        [
+          0,
+          2,
+          0,
+          58,
+          0
+        ],
+        [
+          0,
+          0,
+          2,
+          0,
+          58
+        ]
+      ]
+    },
+    "cross_validation_5fold": {
+      "fold_accuracy": [
+        0.96,
+        0.9567,
+        0.9733,
+        0.9633,
+        0.9567
+      ],
+      "fold_macro_f1": [
+        0.9596,
+        0.9569,
+        0.973,
+        0.9627,
+        0.9555
+      ],
+      "mean_accuracy": 0.962,
+      "std_accuracy": 0.0062,
+      "mean_macro_f1": 0.9615
+    }
+  },
+  "perbandingan_baseline": {
+    "nama": "Gaussian Naive Bayes",
+    "holdout_accuracy": 0.97,
+    "holdout_macro_precision": 0.9702,
+    "holdout_macro_recall": 0.97,
+    "holdout_macro_f1": 0.9696
+  }
+}

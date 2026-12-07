@@ -254,7 +254,7 @@ function buatDb(dbPath, perangkatKonfig = {}) {
       where.push('level = ?');
       params.push(level);
     }
-    if (jenis && ['status', 'koneksi', 'kontrol', 'sensor'].includes(jenis)) {
+    if (jenis && ['status', 'koneksi', 'kontrol', 'sensor', 'ai'].includes(jenis)) {
       where.push('jenis = ?');
       params.push(jenis);
     }
@@ -278,7 +278,7 @@ function buatDb(dbPath, perangkatKonfig = {}) {
       where.push('level = ?');
       params.push(level);
     }
-    if (jenis && ['status', 'koneksi', 'kontrol', 'sensor'].includes(jenis)) {
+    if (jenis && ['status', 'koneksi', 'kontrol', 'sensor', 'ai'].includes(jenis)) {
       where.push('jenis = ?');
       params.push(jenis);
     }

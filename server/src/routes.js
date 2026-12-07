@@ -14,22 +14,34 @@ function escapeCsv(val) {
   return s;
 }
 
-function buatRouter({ db, mqttClient, kejadian, perangkat }) {
+function buatRouter({ db, mqttClient, kejadian, ai, perangkat }) {
   const router = express.Router();
   const deviceIds = Object.keys(perangkat);
   const defaultDeviceId = deviceIds[0] || 'esp32-01';
 
   // GET /api/snapshot — data awal saat halaman dibuka atau reconnect
   router.get('/snapshot', (req, res) => {
-    const daftarPerangkat = db.getSemuaPerangkat();
+    const daftarPerangkat = db.getSemuaPerangkat().map((dev) => ({
+      ...dev,
+      ai: ai ? ai.getTerakhir(dev.device_id) : null,
+    }));
     const { items: kejadianTerbaru } = db.getKejadian({ limit: 4 });
 
     res.json({
       server_ts: Date.now(),
       mqtt_terhubung: mqttClient.statusTerhubung(),
+      ai_model: ai ? ai.getRingkasanModel() : null,
       perangkat: daftarPerangkat,
       kejadian: kejadianTerbaru,
     });
+  });
+
+  // GET /api/ai/model — metadata & metrik evaluasi lengkap model Machine Learning
+  router.get('/ai/model', (req, res) => {
+    if (!ai) {
+      return res.status(404).json({ ok: false, pesan: 'Modul AI tidak aktif' });
+    }
+    res.json(ai.getDetailEvaluasi());
   });
 
   // GET /api/kejadian?limit=50&sebelum=<ts>&level=...&jenis=...

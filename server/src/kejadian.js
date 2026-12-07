@@ -6,6 +6,8 @@ function buatManajerKejadian({ db, io, perangkatKonfig = {} }) {
   const dhtGagalTercatat = new Map();
   const lwtTercatat = new Map();
   const staleTercatat = new Map();
+  const aiAnomaliTerakhir = new Map();
+  const AI_COOLDOWN_MS = 60_000;
 
   function namaZonaRingkas(deviceId) {
     const zona = perangkatKonfig[deviceId]?.zona || deviceId;
@@ -200,12 +202,30 @@ function buatManajerKejadian({ db, io, perangkatKonfig = {} }) {
     });
   }
 
+  function tanganiAnomaliAi(deviceId, ts, data, hasilAi) {
+    // Hanya catat peringatan dini saat status alat masih AMAN agar tidak menduplikasi log status bahaya/waspada
+    if (!hasilAi?.anomali?.terdeteksi || data.status !== 'AMAN') return;
+    const prevTs = aiAnomaliTerakhir.get(deviceId) || 0;
+    if (ts - prevTs < AI_COOLDOWN_MS) return;
+
+    aiAnomaliTerakhir.set(deviceId, ts);
+    const zona = namaZonaRingkas(deviceId);
+    catat(deviceId, {
+      ts,
+      jenis: 'ai',
+      judul: 'Peringatan Dini AI: Anomali Sensor',
+      detail: `${zona} · ${hasilAi.anomali.alasan}`,
+      level: 'waspada',
+    });
+  }
+
   return {
     tanganiOnline,
     tanganiWatchdogTerputus,
     tanganiPerubahanStatus,
     tanganiTelemetri,
     tanganiAksiKontrol,
+    tanganiAnomaliAi,
   };
 }
 
