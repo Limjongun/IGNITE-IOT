@@ -1,11 +1,32 @@
 /*
- * IGNITE — Smart Safety System (ESP32 Firmware)
- * Deteksi Api dan Asap (MQ-2 + DHT22 -> LED, Buzzer, Servo Ventilasi, Relay Pompa)
+ * ============================================================
+ *  IGNITE — ALAT DETEKSI API DAN ASAP - ESP32 (Fisik / Wokwi)
+ * ============================================================
+ *  Sensor   : MQ-2  (asap / gas)
+ *             DHT22 (suhu & kelembapan)
+ *  Aktuator : Buzzer, Servo (ventilasi), Pompa/Relay, LED hijau
  *
- * Prinsip utama:
- * - Alat tetap bekerja penuh secara otonom walau Wi-Fi / Broker MQTT / Dashboard mati.
- * - Semua aturan keselamatan (ventilasi, alarm senyap, batas waktu pompa) ditegakkan di ESP32.
- * - Kompatibel dengan simulasi Wokwi (WiFi "Wokwi-GUEST" + broker.hivemq.com) maupun ESP32 fisik.
+ *  Logika kondisi:
+ *   - AMAN        : tidak ada asap (< 2000), suhu normal (< 50°C)
+ *                   -> LED hijau menyala, pompa mati, buzzer mati,
+ *                      servo 0 derajat (SERVO_TUTUP)
+ *   - ASAP_SAJA   : asap terdeteksi (>= 2000), suhu normal (< 50°C)
+ *                   -> servo 90 derajat (SERVO_BUKA), LED hijau mati,
+ *                      pompa mati, buzzer mati
+ *   - SUHU_SAJA   : suhu tinggi (>= 50°C), tidak ada asap (< 2000)
+ *                   -> servo 90 derajat (SERVO_BUKA), LED hijau mati,
+ *                      pompa mati, buzzer mati
+ *   - BAHAYA      : asap terdeteksi (>= 2000) DAN suhu tinggi (>= 50°C)
+ *                   -> servo 90 derajat (SERVO_BUKA), pompa AKTIF,
+ *                      LED hijau mati, buzzer berbunyi sirene dua nada
+ *
+ *  Catatan:
+ *   - Buzzer dibunyikan dengan membalik pin secara manual
+ *     (bukan tone()/noTone()), karena tone() di ESP32 memakai
+ *     channel PWM yang sama dengan servo sehingga servo bisa macet.
+ *   - Alat tetap bekerja penuh secara otonom walau Wi-Fi / Broker /
+ *     Dashboard sedang mati.
+ * ============================================================
  */
 
 #include <WiFi.h>
@@ -14,167 +35,177 @@
 #include <DHT.h>
 #include <ESP32Servo.h>
 
-// ============================================================
-// KONFIGURASI JARINGAN & MQTT
-// ============================================================
+// ---------------- Konfigurasi Wi-Fi & MQTT ----------------
 const char* WIFI_SSID     = "Wokwi-GUEST";
 const char* WIFI_PASS     = "";
-const int   WIFI_CHANNEL  = 6;               // 6 untuk Wokwi; ubah ke 0 untuk Wi-Fi fisik
+const int   WIFI_CHANNEL  = 6;                  // 6 untuk Wokwi; ubah ke 0 untuk Wi-Fi fisik
 
 const char* MQTT_HOST     = "broker.hivemq.com";
 const int   MQTT_PORT     = 1883;
 
 // HARUS sama dengan MQTT_PREFIX di server/.env + "/esp32-01"
 #define PREFIX              "ignite/x9m4kp/esp32-01"
-#define FIRMWARE_VERSION    "1.1.0"
+#define FIRMWARE_VERSION    "1.2.0"
 
-// ============================================================
-// KONFIGURASI FITUR OPSIONAL
-// ============================================================
-#define AKTIFKAN_STATUS_PANAS true   // true: 4 status (AMAN/ASAP/PANAS/API), false: 3 status
-#define FITUR_POMPA           true   // true: relay pompa di GPIO 19 aktif, false: nonaktif
+// ---------------- Pin ----------------
+const int PIN_MQ2       = 34;  // AOUT MQ-2 (ADC1, input only)
+const int PIN_DHT       = 15;  // Data DHT22
+const int PIN_BUZZER    = 4;
+const int PIN_SERVO     = 18;
+const int PIN_POMPA     = 19;
+const int PIN_LED_HIJAU = 5;
 
-// ============================================================
-// KONFIGURASI PIN
-// ============================================================
-const int PIN_MQ2         = 34;      // Analog ADC (0 - 4095)
-const int PIN_DHT         = 4;       // DHT22 Data
-const int PIN_LED_MERAH   = 25;      // Indikator WASPADA / BAHAYA
-const int PIN_LED_HIJAU   = 26;      // Indikator AMAN
-const int PIN_BUZZER      = 27;      // Buzzer alarm
-const int PIN_SERVO       = 18;      // Servo ventilasi (0° / 90° / 180°)
-const int PIN_RELAY_POMPA = 19;      // Relay pompa air (opsional)
+// ---------------- Ambang batas ----------------
+// Lihat nilai "Asap" di Serial Monitor saat slider MQ-2 dinaikkan,
+// lalu sesuaikan angka ini bila asap tidak pernah terdeteksi.
+const int   AMBANG_ASAP     = 2000;  // nilai ADC 0-4095
+const float AMBANG_SUHU_API = 50.0;  // derajat Celsius
 
-#define DHTTYPE DHT22
+// ---------------- Sudut servo ----------------
+const int SERVO_TUTUP = 0;
+const int SERVO_BUKA  = 90;
 
-// ============================================================
-// AMBANG DETEKSI & BATAS KESELAMATAN
-// ============================================================
-const int           AMBANG_ASAP          = 2000;     // ADC MQ-2 (0 - 4095)
-const float         AMBANG_SUHU_WASPADA  = 40.0f;    // °C -> PANAS (Waspada 2)
-const float         AMBANG_SUHU_API      = 50.0f;    // °C -> API (Bahaya)
+// ---------------- Waktu ----------------
+const unsigned long INTERVAL_BACA        = 1000UL;    // ms, jeda baca sensor
+const unsigned long INTERVAL_SIRENE      = 300UL;     // ms, pergantian nada buzzer
+const unsigned long INTERVAL_MQTT_RETRY  = 5000UL;    // ms, jeda coba ulang MQTT
+const unsigned long DURASI_SENYAP_MAX_MS = 300000UL;  // 5 menit maks. alarm senyap
+const unsigned long DURASI_POMPA_MAX_MS  = 120000UL;  // 2 menit maks. pompa manual
 
-const unsigned long INTERVAL_SENSOR_MS   = 1000UL;   // Baca sensor & publish tiap 1 detik
-const unsigned long INTERVAL_MQTT_RETRY  = 5000UL;   // Coba reconnect MQTT tiap 5 detik
-const unsigned long DURASI_SENYAP_MAX_MS = 300000UL; // Maksimal 5 menit alarm senyap
-const unsigned long DURASI_POMPA_MAX_MS  = 120000UL; // Maksimal 2 menit pompa otomatis mati
-
-// ============================================================
-// TIPE & VARIABEL STATE
-// ============================================================
-enum StatusSistem {
-  AMAN = 0,
-  PANAS = 1,
-  ASAP = 2,
-  API = 3
-};
-
-DHT          dht(PIN_DHT, DHTTYPE);
-Servo        servoVentilasi;
+DHT          dht(PIN_DHT, DHT22);
+Servo        ventilasi;
 WiFiClient   net;
 PubSubClient mqtt(net);
 
-// State sensor
-int   nilaiAsap      = 0;
-float suhuTerakhir   = 25.0f;
-float lembapTerakhir = 50.0f;
-bool  dhtOk          = true;
+enum Status { AMAN, ASAP_SAJA, SUHU_SAJA, BAHAYA };
+Status status     = AMAN;
+Status statusLama = AMAN;
 
-// State sistem & aktuator
-StatusSistem  statusSekarang   = AMAN;
-int           sudutServo       = 0;
-bool          ventilasiManual  = false;
-bool          alarmSenyap      = false;
-bool          pompaNyala       = false;
+float suhu       = 0;
+float kelembapan = 0;
+int   nilaiAsap  = 0;
+int   sudutServo = SERVO_TUTUP;
+bool  dhtOk      = true;
 
-// Timer non-blocking
-unsigned long tBacaSensor      = 0;
-unsigned long tCobaMqtt        = 0;
-unsigned long tKedipAlarm      = 0;
-unsigned long tMulaiSenyap     = 0;
-unsigned long tMulaiPompa      = 0;
-bool          stateKedip       = false;
+// State kontrol darurat dari dashboard
+bool ventilasiManual = false;
+bool alarmSenyap     = false;
+bool pompaNyala      = false;
+bool pompaManual     = false;
 
-// ============================================================
-// HELPER STATUS
-// ============================================================
-const char* namaStatusSingkat(StatusSistem s) {
+unsigned long tBacaSensor  = 0;
+unsigned long tSirene      = 0;
+unsigned long tCobaMqtt    = 0;
+unsigned long tMulaiSenyap = 0;
+unsigned long tMulaiPompa  = 0;
+bool          nadaTinggi   = false;
+
+// Buzzer manual (tanpa tone)
+unsigned int  frekuensiBuzzer = 0;   // 0 = diam
+unsigned long tBalikBuzzer    = 0;   // micros terakhir pin dibalik
+bool          levelBuzzer     = false;
+
+const char* namaStatus(Status s) {
   switch (s) {
-    case AMAN:  return "AMAN";
-    case PANAS: return "PANAS";
-    case ASAP:  return "ASAP";
-    case API:   return "API";
-    default:    return "AMAN";
+    case ASAP_SAJA: return "ASAP TERDETEKSI";
+    case SUHU_SAJA: return "SUHU TINGGI";
+    case BAHAYA:    return "BAHAYA: ASAP + SUHU TINGGI";
+    default:        return "AMAN";
   }
 }
 
-int tingkatKeparahan(StatusSistem s) {
+const char* namaStatusSingkat(Status s) {
   switch (s) {
-    case AMAN:  return 0;
-    case PANAS: return 1;
-    case ASAP:  return 1;
-    case API:   return 2;
-    default:    return 0;
+    case ASAP_SAJA: return "ASAP_SAJA";
+    case SUHU_SAJA: return "SUHU_SAJA";
+    case BAHAYA:    return "BAHAYA";
+    default:        return "AMAN";
   }
 }
 
-int sudutOtomatisUntukStatus(StatusSistem s) {
+int tingkatKeparahan(Status s) {
   switch (s) {
-    case AMAN:  return 0;
-    case PANAS: return 90;
-    case ASAP:  return 90;
-    case API:   return 180;
-    default:    return 0;
+    case BAHAYA:    return 2;
+    case ASAP_SAJA: return 1;
+    case SUHU_SAJA: return 1;
+    default:        return 0;
   }
 }
 
-void aturServo(int sudut) {
-  sudut = constrain(sudut, 0, 180);
-  if (sudut != sudutServo) {
-    sudutServo = sudut;
-    servoVentilasi.write(sudutServo);
+// ---------------- Buzzer ----------------
+void bunyikanBuzzer(unsigned int frekuensi) {
+  frekuensiBuzzer = frekuensi;
+}
+
+void matikanBuzzer() {
+  frekuensiBuzzer = 0;
+  levelBuzzer = false;
+  digitalWrite(PIN_BUZZER, LOW);
+}
+
+// Dipanggil terus di loop(): membalik pin buzzer sesuai frekuensi
+void layaniBuzzer() {
+  if (frekuensiBuzzer == 0) return;
+
+  unsigned long setengahPeriode = 500000UL / frekuensiBuzzer;  // mikrodetik
+  if (micros() - tBalikBuzzer >= setengahPeriode) {
+    tBalikBuzzer = micros();
+    levelBuzzer = !levelBuzzer;
+    digitalWrite(PIN_BUZZER, levelBuzzer ? HIGH : LOW);
   }
 }
 
-void aturPompa(bool nyala) {
-  if (!FITUR_POMPA) {
-    pompaNyala = false;
-    return;
-  }
+// ---------------- Pompa ----------------
+void aturPompa(bool nyala, bool manual) {
   pompaNyala = nyala;
-  digitalWrite(PIN_RELAY_POMPA, pompaNyala ? HIGH : LOW);
-  if (pompaNyala) {
+  pompaManual = manual;
+  digitalWrite(PIN_POMPA, pompaNyala ? HIGH : LOW);
+  if (pompaNyala && manual) {
     tMulaiPompa = millis();
   }
 }
 
-// ============================================================
-// MQTT PUBLISH HELPERS
-// ============================================================
+// ---------------- Servo ----------------
+// Dipanggil setiap pembacaan sensor agar posisi servo selalu sesuai status / mode manual
+void aturServo() {
+  int target;
+  if (status == ASAP_SAJA || status == BAHAYA || status == SUHU_SAJA) {
+    target = SERVO_BUKA;
+  } else {
+    target = ventilasiManual ? SERVO_BUKA : SERVO_TUTUP;
+  }
+  sudutServo = target;
+  ventilasi.write(sudutServo);
+}
+
+// ---------------- MQTT Publish ----------------
 void publishInfo() {
   if (!mqtt.connected()) return;
   JsonDocument doc;
-  doc["ambang_asap"]         = AMBANG_ASAP;
-  doc["ambang_suhu_waspada"] = AMBANG_SUHU_WASPADA;
-  doc["ambang_suhu_api"]     = AMBANG_SUHU_API;
-  doc["fitur"]["pompa"]      = FITUR_POMPA;
-  doc["fitur"]["panas"]      = AKTIFKAN_STATUS_PANAS;
-  doc["firmware"]            = FIRMWARE_VERSION;
+  doc["ambang_asap"]     = AMBANG_ASAP;
+  doc["ambang_suhu_api"] = AMBANG_SUHU_API;
+  doc["servo_tutup"]     = SERVO_TUTUP;
+  doc["servo_buka"]      = SERVO_BUKA;
+  doc["interval_baca"]   = INTERVAL_BACA;
+  doc["interval_sirene"] = INTERVAL_SIRENE;
+  doc["fitur"]["pompa"]  = true;
+  doc["firmware"]        = FIRMWARE_VERSION;
 
-  char buf[256];
+  char buf[320];
   size_t n = serializeJson(doc, buf, sizeof(buf));
   mqtt.publish(PREFIX "/info", (const uint8_t*)buf, n, true);
 }
 
-void publishStatus(StatusSistem sebelumnya) {
+void publishStatus(Status sebelumnya) {
   if (!mqtt.connected()) return;
   JsonDocument doc;
-  doc["status"]     = namaStatusSingkat(statusSekarang);
+  doc["status"]     = namaStatusSingkat(status);
   doc["sebelumnya"] = namaStatusSingkat(sebelumnya);
-  doc["asap"]       = nilaiAsap;
-  doc["suhu"]       = round(suhuTerakhir * 10.0f) / 10.0f;
+  doc["namaStatus"] = namaStatus(status);
+  doc["nilaiAsap"]  = nilaiAsap;
+  doc["suhu"]       = round(suhu * 10.0f) / 10.0f;
 
-  char buf[192];
+  char buf[256];
   size_t n = serializeJson(doc, buf, sizeof(buf));
   mqtt.publish(PREFIX "/status", (const uint8_t*)buf, n, true);
 }
@@ -182,16 +213,17 @@ void publishStatus(StatusSistem sebelumnya) {
 void publishTelemetri() {
   if (!mqtt.connected()) return;
   JsonDocument doc;
-  doc["v"]              = 1;
-  doc["asap"]           = nilaiAsap;
-  doc["suhu"]           = round(suhuTerakhir * 10.0f) / 10.0f;
-  doc["lembap"]         = round(lembapTerakhir * 10.0f) / 10.0f;
+  doc["v"]              = 2;
+  doc["nilaiAsap"]      = nilaiAsap;
+  doc["suhu"]           = round(suhu * 10.0f) / 10.0f;
+  doc["kelembapan"]     = round(kelembapan * 10.0f) / 10.0f;
   doc["dht_ok"]         = dhtOk;
-  doc["status"]         = namaStatusSingkat(statusSekarang);
-  doc["ventilasi"]      = sudutServo;
+  doc["status"]         = namaStatusSingkat(status);
+  doc["sudutServo"]     = sudutServo;
   doc["mode_ventilasi"] = ventilasiManual ? "manual" : "otomatis";
-  doc["alarm"]          = alarmSenyap ? "senyap" : (statusSekarang == AMAN ? "siaga" : "aktif");
+  doc["alarm"]          = (status != BAHAYA) ? "siaga" : (alarmSenyap ? "senyap" : "aktif");
   doc["pompa"]          = pompaNyala;
+  doc["mode_pompa"]     = pompaManual ? "manual" : "otomatis";
   doc["uptime"]         = millis();
 
   char buf[384];
@@ -211,9 +243,7 @@ void publishAck(const char* id, bool ok, const char* pesan) {
   mqtt.publish(PREFIX "/ack", (const uint8_t*)buf, n, false);
 }
 
-// ============================================================
-// PENANGANAN PERINTAH DARURAT (ATURAN KESELAMATAN DI ESP32)
-// ============================================================
+// ---------------- Perintah Darurat (MQTT Callback) ----------------
 void onPerintah(char* topic, byte* payload, unsigned int length) {
   JsonDocument doc;
   DeserializationError err = deserializeJson(doc, payload, length);
@@ -232,59 +262,53 @@ void onPerintah(char* topic, byte* payload, unsigned int length) {
   bool ok = false;
   const char* pesan = "Perintah tidak dikenali";
 
-  // --- 1. KONTROL VENTILASI / SERVO ---
   if (strcmp(aksi, "ventilasi") == 0) {
     if (strcmp(nilai, "buka") == 0) {
       ventilasiManual = true;
-      // Jangan pernah menurunkan sudut servo dari 180° saat BAHAYA (API)
-      int target = (statusSekarang == API) ? 180 : 90;
-      aturServo(target);
+      aturServo();
       ok = true;
-      pesan = (statusSekarang == API)
-                ? "Ventilasi tetap terbuka penuh (180°) karena BAHAYA"
+      pesan = (status == BAHAYA)
+                ? "Ventilasi tetap terbuka (90°) karena BAHAYA"
                 : "Ventilasi dibuka manual (90°)";
     } else if (strcmp(nilai, "otomatis") == 0) {
-      if (statusSekarang == API) {
-        // Aturan keselamatan: saat BAHAYA ventilasi tidak boleh ditutup / dikurangi
-        aturServo(180);
+      if (status == BAHAYA) {
+        aturServo();
         ok = false;
         pesan = "Ventilasi tidak bisa ditutup saat BAHAYA";
       } else {
         ventilasiManual = false;
-        aturServo(sudutOtomatisUntukStatus(statusSekarang));
+        aturServo();
         ok = true;
-        pesan = (statusSekarang == AMAN)
+        pesan = (status == AMAN)
                   ? "Ventilasi kembali ke mode otomatis (0°)"
                   : "Ventilasi kembali ke mode otomatis (tetap terbuka 90°)";
       }
     } else if (strcmp(nilai, "tutup") == 0) {
-      if (statusSekarang != AMAN) {
+      if (status != AMAN) {
         ok = false;
-        pesan = (statusSekarang == API)
+        pesan = (status == BAHAYA)
                   ? "Ventilasi tidak bisa ditutup saat BAHAYA"
-                  : "Ventilasi tidak bisa ditutup saat WASPADA";
+                  : "Ventilasi tidak bisa ditutup saat kondisi WASPADA";
       } else {
         ventilasiManual = false;
-        aturServo(0);
+        aturServo();
         ok = true;
         pesan = "Ventilasi ditutup (0°)";
       }
     } else {
       pesan = "Nilai perintah ventilasi tidak valid";
     }
-  }
-  // --- 2. KONTROL ALARM / BUZZER ---
-  else if (strcmp(aksi, "alarm") == 0) {
+  } else if (strcmp(aksi, "alarm") == 0) {
     if (strcmp(nilai, "senyap") == 0) {
-      if (statusSekarang == AMAN) {
+      if (status != BAHAYA) {
         ok = false;
-        pesan = "Alarm sedang siaga (tidak berbunyi)";
+        pesan = "Alarm sedang siaga (buzzer hanya berbunyi saat BAHAYA)";
       } else {
         alarmSenyap = true;
         tMulaiSenyap = millis();
-        noTone(PIN_BUZZER);
+        matikanBuzzer();
         ok = true;
-        pesan = "Alarm disenyapkan maksimal 5 menit (LED merah tetap berkedip)";
+        pesan = "Alarm disenyapkan maksimal 5 menit (pompa & ventilasi tetap aktif)";
       }
     } else if (strcmp(nilai, "aktifkan") == 0) {
       alarmSenyap = false;
@@ -293,18 +317,15 @@ void onPerintah(char* topic, byte* payload, unsigned int length) {
     } else {
       pesan = "Nilai perintah alarm tidak valid";
     }
-  }
-  // --- 3. KONTROL POMPA AIR / RELAY ---
-  else if (strcmp(aksi, "pompa") == 0) {
-    if (!FITUR_POMPA) {
-      ok = false;
-      pesan = "Fitur pompa tidak tersedia pada perangkat ini";
-    } else if (strcmp(nilai, "nyala") == 0) {
-      aturPompa(true);
+  } else if (strcmp(aksi, "pompa") == 0) {
+    if (strcmp(nilai, "nyala") == 0) {
+      aturPompa(true, true);
       ok = true;
-      pesan = "Pompa air dinyalakan (mati otomatis setelah 2 menit)";
+      pesan = (status == BAHAYA)
+                ? "Pompa air dinyalakan (tetap aktif selama BAHAYA)"
+                : "Pompa air dinyalakan manual (mati otomatis setelah 2 menit)";
     } else if (strcmp(nilai, "mati") == 0) {
-      aturPompa(false);
+      aturPompa(false, status == BAHAYA);
       ok = true;
       pesan = "Pompa air dimatikan";
     } else {
@@ -313,13 +334,10 @@ void onPerintah(char* topic, byte* payload, unsigned int length) {
   }
 
   publishAck(id, ok, pesan);
-  // Kirim telemetri segera agar dashboard merefleksikan state asli aktuator
   publishTelemetri();
 }
 
-// ============================================================
-// KONEKSI MQTT NON-BLOCKING
-// ============================================================
+// ---------------- Koneksi MQTT Non-Blocking ----------------
 void jagaKoneksi() {
   if (WiFi.status() != WL_CONNECTED) return;
   if (mqtt.connected()) {
@@ -335,13 +353,12 @@ void jagaKoneksi() {
   Serial.print(" sebagai ");
   Serial.println(clientId);
 
-  // Last Will: broker mem-publish "0" (retained) saat ESP32 hilang
   if (mqtt.connect(clientId.c_str(), PREFIX "/online", 1, true, "0")) {
     Serial.println("[MQTT] Terhubung!");
     mqtt.publish(PREFIX "/online", "1", true);
     mqtt.subscribe(PREFIX "/perintah", 1);
     publishInfo();
-    publishStatus(statusSekarang);
+    publishStatus(statusLama);
     publishTelemetri();
   } else {
     Serial.print("[MQTT] Gagal, rc=");
@@ -349,136 +366,139 @@ void jagaKoneksi() {
   }
 }
 
-// ============================================================
-// TRANSISI STATUS & AKTUATOR
-// ============================================================
-void terapkanStatusBaru(StatusSistem statusBaru) {
-  StatusSistem sebelumnya = statusSekarang;
-  statusSekarang = statusBaru;
-
-  // Mode ventilasi manual otomatis berakhir saat status berubah
-  ventilasiManual = false;
-  aturServo(sudutOtomatisUntukStatus(statusSekarang));
-
-  // Batalkan mode senyap bila status naik level atau kembali AMAN
-  if (statusSekarang == AMAN || tingkatKeparahan(statusSekarang) > tingkatKeparahan(sebelumnya)) {
-    alarmSenyap = false;
-  }
-
-  if (statusSekarang == AMAN) {
-    digitalWrite(PIN_LED_HIJAU, HIGH);
-    digitalWrite(PIN_LED_MERAH, LOW);
-    noTone(PIN_BUZZER);
-    stateKedip = false;
-  } else {
-    digitalWrite(PIN_LED_HIJAU, LOW);
-  }
-
-  Serial.printf("[STATUS] %s -> %s (asap=%d, suhu=%.1fC, servo=%d)\n",
-                namaStatusSingkat(sebelumnya),
-                namaStatusSingkat(statusSekarang),
-                nilaiAsap, suhuTerakhir, sudutServo);
-
-  publishStatus(sebelumnya);
-}
-
+// ---------------- Sensor ----------------
+// Membaca semua sensor lalu menentukan status
 void bacaSensor() {
   nilaiAsap = constrain(analogRead(PIN_MQ2), 0, 4095);
 
   float t = dht.readTemperature();
   float h = dht.readHumidity();
-
-  if (isnan(t) || isnan(h)) {
-    dhtOk = false;
-  } else {
+  if (!isnan(t) && !isnan(h)) {
+    suhu = t;
+    kelembapan = h;
     dhtOk = true;
-    suhuTerakhir   = t;
-    lembapTerakhir = h;
-  }
-
-  StatusSistem statusBaru = AMAN;
-  if (dhtOk && suhuTerakhir >= AMBANG_SUHU_API) {
-    statusBaru = API;
-  } else if (nilaiAsap >= AMBANG_ASAP) {
-    statusBaru = ASAP;
-  } else if (AKTIFKAN_STATUS_PANAS && dhtOk && suhuTerakhir >= AMBANG_SUHU_WASPADA) {
-    statusBaru = PANAS;
   } else {
-    statusBaru = AMAN;
+    dhtOk = false;
+    Serial.println("Gagal membaca DHT22!");
   }
 
-  if (statusBaru != statusSekarang) {
-    terapkanStatusBaru(statusBaru);
-  }
+  bool adaAsap    = nilaiAsap >= AMBANG_ASAP;
+  bool suhuTinggi = suhu >= AMBANG_SUHU_API;
 
-  publishTelemetri();
+  if (adaAsap && suhuTinggi) {
+    status = BAHAYA;
+  } else if (adaAsap) {
+    status = ASAP_SAJA;
+  } else if (suhuTinggi) {
+    status = SUHU_SAJA;
+  } else {
+    status = AMAN;
+  }
 }
 
+// ---------------- Lampu, pompa & buzzer ----------------
+// Dipanggil sekali setiap kali status berubah
+void terapkanStatusBaru(Status sebelumnya) {
+  // Matikan buzzer terlebih dahulu
+  matikanBuzzer();
+
+  // Mode manual ventilasi & pompa otomatis kembali ke otomatis saat status berubah
+  ventilasiManual = false;
+  pompaManual = false;
+
+  // Reset mode senyap saat naik level ke BAHAYA atau keluar dari BAHAYA
+  if (status != BAHAYA || tingkatKeparahan(status) > tingkatKeparahan(sebelumnya)) {
+    alarmSenyap = false;
+  }
+
+  digitalWrite(PIN_LED_HIJAU, LOW);
+  nadaTinggi = false;
+  tSirene = 0;
+
+  switch (status) {
+    case AMAN:
+      digitalWrite(PIN_LED_HIJAU, HIGH);
+      aturPompa(false, false);
+      break;
+
+    case ASAP_SAJA:
+      // Ventilasi dibuka (90°), pompa tetap mati
+      aturPompa(false, false);
+      break;
+
+    case SUHU_SAJA:
+      // Ventilasi dibuka (90°), pompa tetap mati
+      aturPompa(false, false);
+      break;
+
+    case BAHAYA:
+      // Asap dan suhu tinggi: aktifkan pompa otomatis
+      aturPompa(true, false);
+      break;
+  }
+
+  aturServo();
+
+  Serial.printf(">>> Status berubah: %s | Pompa: %s\n",
+                namaStatus(status),
+                pompaNyala ? "AKTIF" : "MATI");
+
+  publishStatus(sebelumnya);
+}
+
+// Sirene dua nada tanpa delay(), hanya saat BAHAYA (dan tidak disenyapkan)
 void jalankanAlarm() {
-  if (statusSekarang == AMAN) {
-    digitalWrite(PIN_LED_HIJAU, HIGH);
-    digitalWrite(PIN_LED_MERAH, LOW);
-    noTone(PIN_BUZZER);
+  if (status != BAHAYA || alarmSenyap) {
+    if (frekuensiBuzzer != 0) matikanBuzzer();
     return;
   }
+  if (millis() - tSirene < INTERVAL_SIRENE) return;
 
-  // Kedipan cepat saat API (200 ms), sedang saat ASAP/PANAS (500 ms)
-  unsigned long interval = (statusSekarang == API) ? 200UL : 500UL;
-  if (millis() - tKedipAlarm >= interval) {
-    tKedipAlarm = millis();
-    stateKedip = !stateKedip;
-    digitalWrite(PIN_LED_MERAH, stateKedip ? HIGH : LOW);
-
-    if (alarmSenyap) {
-      noTone(PIN_BUZZER);
-    } else if (stateKedip) {
-      int freq = (statusSekarang == API) ? 2400 : 1600;
-      tone(PIN_BUZZER, freq);
-    } else {
-      noTone(PIN_BUZZER);
-    }
-  }
+  tSirene = millis();
+  nadaTinggi = !nadaTinggi;
+  bunyikanBuzzer(nadaTinggi ? 2500 : 1800);
 }
 
 void cekBatasWaktuKeselamatan() {
   // Alarm senyap maksimal 5 menit
   if (alarmSenyap && (millis() - tMulaiSenyap >= DURASI_SENYAP_MAX_MS)) {
     alarmSenyap = false;
-    Serial.println("[SAFETY] Batas waktu alarm senyap (5 menit) habis, alarm diaktifkan kembali.");
+    Serial.println("[SAFETY] Batas waktu alarm senyap (5 menit) habis, alarm aktif kembali.");
     publishTelemetri();
   }
 
-  // Pompa air mati otomatis setelah 2 menit
-  if (FITUR_POMPA && pompaNyala && (millis() - tMulaiPompa >= DURASI_POMPA_MAX_MS)) {
-    aturPompa(false);
-    Serial.println("[SAFETY] Batas waktu pompa air (2 menit) habis, pompa dimatikan otomatis.");
+  // Pompa manual mati otomatis setelah 2 menit (kecuali sedang BAHAYA)
+  if (pompaNyala && pompaManual && status != BAHAYA &&
+      (millis() - tMulaiPompa >= DURASI_POMPA_MAX_MS)) {
+    aturPompa(false, false);
+    Serial.println("[SAFETY] Batas waktu pompa manual (2 menit) habis, pompa dimatikan.");
     publishTelemetri();
   }
 }
 
-// ============================================================
-// SETUP & LOOP
-// ============================================================
 void setup() {
   Serial.begin(115200);
-  Serial.println("\n=== IGNITE Smart Safety System v" FIRMWARE_VERSION " ===");
+  Serial.println("=== IGNITE: Alat Deteksi Api dan Asap v" FIRMWARE_VERSION " ===");
 
-  pinMode(PIN_MQ2, INPUT);
-  pinMode(PIN_LED_MERAH, OUTPUT);
+  pinMode(PIN_POMPA, OUTPUT);
   pinMode(PIN_LED_HIJAU, OUTPUT);
   pinMode(PIN_BUZZER, OUTPUT);
-  if (FITUR_POMPA) {
-    pinMode(PIN_RELAY_POMPA, OUTPUT);
-    digitalWrite(PIN_RELAY_POMPA, LOW);
-  }
-
-  digitalWrite(PIN_LED_HIJAU, HIGH);
-  digitalWrite(PIN_LED_MERAH, LOW);
+  matikanBuzzer();
+  analogReadResolution(12);
 
   dht.begin();
-  servoVentilasi.attach(PIN_SERVO);
-  servoVentilasi.write(0);
-  sudutServo = 0;
+
+  // Siapkan timer PWM khusus untuk servo
+  ESP32PWM::allocateTimer(0);
+  ESP32PWM::allocateTimer(1);
+  ESP32PWM::allocateTimer(2);
+  ESP32PWM::allocateTimer(3);
+  ventilasi.setPeriodHertz(50);
+  ventilasi.attach(PIN_SERVO, 500, 2400);
+
+  status = AMAN;
+  statusLama = AMAN;
+  terapkanStatusBaru(AMAN);
 
   // Wi-Fi non-blocking (alat langsung aktif tanpa menunggu Wi-Fi)
   WiFi.mode(WIFI_STA);
@@ -500,10 +520,24 @@ void loop() {
   jagaKoneksi();
   cekBatasWaktuKeselamatan();
 
-  if (millis() - tBacaSensor >= INTERVAL_SENSOR_MS) {
+  if (millis() - tBacaSensor >= INTERVAL_BACA) {
     tBacaSensor = millis();
     bacaSensor();
+
+    if (status != statusLama) {
+      terapkanStatusBaru(statusLama);
+      statusLama = status;
+    } else {
+      aturServo();
+    }
+
+    Serial.printf("Asap: %4d (ambang %d) | Suhu: %5.1f C | Kelembapan: %5.1f %% | Status: %s | Servo: %d deg | Pompa: %s\n",
+                  nilaiAsap, AMBANG_ASAP, suhu, kelembapan,
+                  namaStatus(status), sudutServo, pompaNyala ? "AKTIF" : "MATI");
+
+    publishTelemetri();
   }
 
   jalankanAlarm();
+  layaniBuzzer();
 }

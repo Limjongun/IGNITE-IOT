@@ -4,7 +4,7 @@
  * Menjalankan Broker MQTT lokal + Server Dashboard + Simulator ESP32 dalam satu proses.
  *
  * Pemakaian:
- *   node tools/demo-lokal.js [aman|asap|panas|api|demo]
+ *   node tools/demo-lokal.js [aman|asap_saja|suhu_saja|bahaya|demo]
  */
 
 const path = require('path');
@@ -36,13 +36,13 @@ async function main() {
   });
 
   console.log(`\n[DEMO] Buka http://localhost:${port} di browser Anda.`);
-  console.log('[DEMO] Ketik: aman | asap | panas | api | dht | rusak | quit lalu Enter.\n');
+  console.log('[DEMO] Ketik: aman | asap_saja | suhu_saja | bahaya | dht | rusak | quit lalu Enter.\n');
 
   if (process.stdin.isTTY) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     rl.on('line', async (line) => {
       const cmd = line.trim().toLowerCase();
-      if (['aman', 'asap', 'panas', 'api', 'dht', 'dht_error'].includes(cmd)) {
+      if (['aman', 'asap', 'asap_saja', 'suhu', 'suhu_saja', 'panas', 'bahaya', 'api', 'dht', 'dht_error'].includes(cmd)) {
         sim.terapkanSkenario(cmd);
         sim.publishTelemetri();
         console.log(`[DEMO] Skenario -> ${cmd.toUpperCase()} (status=${sim.state.status})`);

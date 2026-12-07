@@ -1,4 +1,5 @@
 const DHT_GAGAL_MS = 5000;
+const STATUS_VALID = ['AMAN', 'ASAP_SAJA', 'SUHU_SAJA', 'BAHAYA'];
 
 function buatManajerKejadian({ db, io, perangkatKonfig = {} }) {
   const dhtGagalSejak = new Map();
@@ -89,7 +90,7 @@ function buatManajerKejadian({ db, io, perangkatKonfig = {} }) {
   }
 
   function tanganiPerubahanStatus(deviceId, ts, statusBaru, sensor = {}) {
-    if (!['AMAN', 'ASAP', 'PANAS', 'API'].includes(statusBaru)) return;
+    if (!STATUS_VALID.includes(statusBaru)) return;
 
     const prev = db.getPerangkat(deviceId);
     const statusLama = prev?.status || null;
@@ -98,31 +99,34 @@ function buatManajerKejadian({ db, io, perangkatKonfig = {} }) {
     db.setStatusPerangkat(deviceId, statusBaru);
 
     const zona = namaZonaRingkas(deviceId);
-    const asap = sensor.asap ?? prev?.telemetri?.asap ?? null;
+    const nilaiAsap = sensor.nilaiAsap ?? sensor.asap ?? prev?.telemetri?.nilaiAsap ?? null;
     const suhu = sensor.suhu ?? prev?.telemetri?.suhu ?? null;
 
-    if (statusBaru === 'ASAP') {
+    if (statusBaru === 'ASAP_SAJA') {
       catat(deviceId, {
         ts,
         jenis: 'status',
-        judul: 'Kadar Asap Meningkat',
-        detail: asap !== null ? `${zona} · ${asap} ADC` : zona,
+        judul: 'Asap Terdeteksi',
+        detail: nilaiAsap !== null ? `${zona} · ${nilaiAsap} ADC` : zona,
         level: 'waspada',
       });
-    } else if (statusBaru === 'PANAS') {
+    } else if (statusBaru === 'SUHU_SAJA') {
       catat(deviceId, {
         ts,
         jenis: 'status',
-        judul: 'Suhu Meningkat',
+        judul: 'Suhu Tinggi',
         detail: suhu !== null ? `${zona} · ${Math.round(suhu)}°C` : zona,
         level: 'waspada',
       });
-    } else if (statusBaru === 'API') {
+    } else if (statusBaru === 'BAHAYA') {
+      const bagian = [zona];
+      if (suhu !== null) bagian.push(`${Math.round(suhu)}°C`);
+      if (nilaiAsap !== null) bagian.push(`${nilaiAsap} ADC`);
       catat(deviceId, {
         ts,
         jenis: 'status',
-        judul: 'Bahaya Kebakaran Terdeteksi',
-        detail: suhu !== null ? `${zona} · ${Math.round(suhu)}°C` : zona,
+        judul: 'Bahaya: Asap + Suhu Tinggi',
+        detail: bagian.join(' · '),
         level: 'bahaya',
       });
     } else if (statusBaru === 'AMAN' && statusLama !== null) {
@@ -148,7 +152,7 @@ function buatManajerKejadian({ db, io, perangkatKonfig = {} }) {
     // Pastikan perubahan status tercatat walau pesan topik .../status terlambat/hilang
     if (data.status && data.status !== prev?.status) {
       tanganiPerubahanStatus(deviceId, ts, data.status, {
-        asap: data.asap,
+        nilaiAsap: data.nilaiAsap,
         suhu: data.suhu,
       });
     }

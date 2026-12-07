@@ -1,41 +1,64 @@
 const mqtt = require('mqtt');
 
-const STATUS_VALID = new Set(['AMAN', 'ASAP', 'PANAS', 'API']);
+const STATUS_VALID = new Set(['AMAN', 'ASAP_SAJA', 'SUHU_SAJA', 'BAHAYA']);
+
+function ambilNilaiAsap(d) {
+  return d.nilaiAsap !== undefined ? d.nilaiAsap : d.asap;
+}
+
+function ambilKelembapan(d) {
+  return d.kelembapan !== undefined ? d.kelembapan : d.lembap;
+}
+
+function ambilSudutServo(d) {
+  return d.sudutServo !== undefined ? d.sudutServo : d.ventilasi;
+}
 
 function validasiTelemetri(d) {
   if (!d || typeof d !== 'object' || Array.isArray(d)) return false;
-  if (!Number.isInteger(d.asap) || d.asap < 0 || d.asap > 4095) return false;
+
+  const nilaiAsap = ambilNilaiAsap(d);
+  if (!Number.isInteger(nilaiAsap) || nilaiAsap < 0 || nilaiAsap > 4095) return false;
+
   if (typeof d.suhu !== 'number' || !Number.isFinite(d.suhu) || d.suhu < -40 || d.suhu > 80) {
     return false;
   }
+
+  const kelembapan = ambilKelembapan(d);
   if (
-    d.lembap !== undefined &&
-    d.lembap !== null &&
-    (typeof d.lembap !== 'number' || !Number.isFinite(d.lembap) || d.lembap < 0 || d.lembap > 100)
+    kelembapan !== undefined &&
+    kelembapan !== null &&
+    (typeof kelembapan !== 'number' || !Number.isFinite(kelembapan) || kelembapan < 0 || kelembapan > 100)
   ) {
     return false;
   }
+
   if (typeof d.dht_ok !== 'boolean') return false;
   if (!STATUS_VALID.has(d.status)) return false;
   return true;
 }
 
 function normalisasiTelemetri(d) {
+  const nilaiAsap = ambilNilaiAsap(d);
+  const kelembapan = ambilKelembapan(d);
+  const sudutServo = ambilSudutServo(d);
+
   return {
-    v: Number.isInteger(d.v) ? d.v : 1,
-    asap: d.asap,
+    v: Number.isInteger(d.v) ? d.v : 2,
+    nilaiAsap,
     suhu: Math.round(d.suhu * 10) / 10,
-    lembap: typeof d.lembap === 'number' ? Math.round(d.lembap * 10) / 10 : null,
+    kelembapan: typeof kelembapan === 'number' ? Math.round(kelembapan * 10) / 10 : null,
     dht_ok: d.dht_ok,
     status: d.status,
-    ventilasi: Number.isFinite(Number(d.ventilasi)) ? Number(d.ventilasi) : 0,
+    sudutServo: Number.isFinite(Number(sudutServo)) ? Number(sudutServo) : 0,
     mode_ventilasi: d.mode_ventilasi === 'manual' ? 'manual' : 'otomatis',
     alarm: ['siaga', 'aktif', 'senyap'].includes(d.alarm)
       ? d.alarm
-      : d.status === 'AMAN'
-        ? 'siaga'
-        : 'aktif',
+      : d.status === 'BAHAYA'
+        ? 'aktif'
+        : 'siaga',
     pompa: Boolean(d.pompa),
+    mode_pompa: d.mode_pompa === 'manual' ? 'manual' : 'otomatis',
     uptime: Number.isFinite(Number(d.uptime)) ? Number(d.uptime) : 0,
   };
 }
@@ -77,7 +100,7 @@ function mulaiMqtt({ url, prefix, db, io, kejadian, perangkat, ackTimeoutMs = 30
     if (sisa.length !== 2) return;
 
     const [deviceId, jenis] = sisa;
-    if (!perangkat[deviceId]) return; // Abaikan alat tak dikenal
+    if (!perangkat[deviceId]) return;
 
     const ts = Date.now();
     const teks = buf.toString('utf8').trim();
@@ -121,8 +144,9 @@ function mulaiMqtt({ url, prefix, db, io, kejadian, perangkat, ackTimeoutMs = 30
         console.warn(`[MQTT] Status tidak valid dari ${deviceId}:`, teks.slice(0, 120));
         return;
       }
+      const nilaiAsap = ambilNilaiAsap(data);
       kejadian.tanganiPerubahanStatus(deviceId, ts, data.status, {
-        asap: Number.isInteger(data.asap) ? data.asap : undefined,
+        nilaiAsap: Number.isInteger(nilaiAsap) ? nilaiAsap : undefined,
         suhu: typeof data.suhu === 'number' ? data.suhu : undefined,
       });
       return;

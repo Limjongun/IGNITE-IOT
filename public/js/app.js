@@ -39,7 +39,7 @@
   const state = {
     perangkat: [],
     kejadian: [],
-    bufferAsap: [], // { ts, asap } selama 65 detik terakhir untuk chip delta 60 dtk
+    bufferAsap: [], // { ts, nilaiAsap } selama 65 detik terakhir untuk chip delta 60 dtk
     temaSebelumnya: 'offline',
     suaraAktif: false,
     audioCtx: null,
@@ -88,28 +88,27 @@
 
   function getAmbang(dev) {
     const info = dev?.info || {};
-    const fiturPanas = info.fitur?.panas !== false;
     return {
       asap: Number(info.ambang_asap ?? 2000),
-      suhuWaspada: Number(info.ambang_suhu_waspada ?? (fiturPanas ? 40 : 50)),
       suhuApi: Number(info.ambang_suhu_api ?? 50),
-      fiturPanas,
+      servoTutup: Number(info.servo_tutup ?? 0),
+      servoBuka: Number(info.servo_buka ?? 90),
     };
   }
 
   function petaStatusKeTema(dev) {
     if (!dev || !dev.online) return 'offline';
     const s = dev.telemetri?.status || dev.status || 'AMAN';
-    if (s === 'API') return 'bahaya';
-    if (s === 'ASAP' || s === 'PANAS') return 'waspada';
+    if (s === 'BAHAYA') return 'bahaya';
+    if (s === 'ASAP_SAJA' || s === 'SUHU_SAJA') return 'waspada';
     return 'aman';
   }
 
   function petaStatusKeLabel(dev) {
     if (!dev || !dev.online) return 'OFFLINE';
     const s = dev.telemetri?.status || dev.status || 'AMAN';
-    if (s === 'API') return 'BAHAYA';
-    if (s === 'ASAP' || s === 'PANAS') return 'WASPADA';
+    if (s === 'BAHAYA') return 'BAHAYA';
+    if (s === 'ASAP_SAJA' || s === 'SUHU_SAJA') return 'WASPADA';
     return 'AMAN';
   }
 
@@ -122,17 +121,21 @@
     }
     const tel = dev.telemetri;
     const s = tel?.status || dev.status || 'AMAN';
-    if (s === 'API') {
-      return `Bahaya kebakaran terdeteksi! Suhu kritis (${tel?.suhu ?? '--'}°C), ventilasi terbuka penuh 180°`;
+    const sudut = tel?.sudutServo ?? 0;
+    const nilaiAsap = tel?.nilaiAsap ?? '--';
+
+    if (s === 'BAHAYA') {
+      const ketPompa = tel?.pompa ? 'pompa aktif' : 'pompa dimatikan manual';
+      return `Asap + suhu tinggi (${tel?.suhu ?? '--'}°C · ${nilaiAsap} ADC) · ventilasi ${sudut}°, ${ketPompa}`;
     }
-    if (s === 'ASAP') {
-      return `Kadar asap melewati ambang (${tel?.asap ?? '--'} ADC), ventilasi dibuka otomatis 90°`;
+    if (s === 'ASAP_SAJA') {
+      return `Asap terdeteksi (${nilaiAsap} ADC) · ventilasi dibuka otomatis ${sudut}°, pompa & sirene siaga`;
     }
-    if (s === 'PANAS') {
-      return `Suhu ruangan meningkat di atas ambang waspada (${tel?.suhu ?? '--'}°C), ventilasi dibuka otomatis 90°`;
+    if (s === 'SUHU_SAJA') {
+      return `Suhu tinggi (${tel?.suhu ?? '--'}°C) · ventilasi dibuka otomatis ${sudut}°, pompa & sirene siaga`;
     }
     if (tel?.mode_ventilasi === 'manual') {
-      return `Semua parameter normal · ventilasi sedang dibuka manual (${tel.ventilasi}°)`;
+      return `Semua parameter normal · ventilasi sedang dibuka manual (${sudut}°)`;
     }
     return 'Semua parameter suhu dan asap berada dalam batas normal';
   }
@@ -152,17 +155,17 @@
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(880, now + i * 0.28);
-        osc.frequency.linearRampToValueAtTime(1320, now + i * 0.28 + 0.18);
+        osc.frequency.setValueAtTime(1800, now + i * 0.3);
+        osc.frequency.setValueAtTime(2500, now + i * 0.3 + 0.15);
 
-        gain.gain.setValueAtTime(0.001, now + i * 0.28);
-        gain.gain.exponentialRampToValueAtTime(0.14, now + i * 0.28 + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.28 + 0.22);
+        gain.gain.setValueAtTime(0.001, now + i * 0.3);
+        gain.gain.exponentialRampToValueAtTime(0.12, now + i * 0.3 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.3 + 0.27);
 
         osc.connect(gain);
         gain.connect(ctx.destination);
-        osc.start(now + i * 0.28);
-        osc.stop(now + i * 0.28 + 0.24);
+        osc.start(now + i * 0.3);
+        osc.stop(now + i * 0.3 + 0.28);
       }
     } catch {
       // Abaikan bila browser membatasi audio
@@ -189,8 +192,8 @@
   });
 
   // ==================== BUFFER DELTA ASAP 60 DETIK ====================
-  function catatBufferAsap(ts, asap) {
-    state.bufferAsap.push({ ts, asap });
+  function catatBufferAsap(ts, nilaiAsap) {
+    state.bufferAsap.push({ ts, nilaiAsap });
     const batas = ts - 65_000;
     while (state.bufferAsap.length > 2 && state.bufferAsap[0].ts < batas) {
       state.bufferAsap.shift();
@@ -202,7 +205,7 @@
       return null;
     }
     const ref = state.bufferAsap[0];
-    return sekarangAsap - ref.asap;
+    return sekarangAsap - ref.nilaiAsap;
   }
 
   // ==================== KONTROL DARURAT ====================
@@ -213,26 +216,22 @@
   // ==================== RENDER PENANDA AMBANG ====================
   function renderSemuaPenandaAmbang(dev) {
     const ambang = getAmbang(dev);
-    const penandaSuhu = [];
-    if (ambang.fiturPanas && ambang.suhuWaspada < ambang.suhuApi) {
-      penandaSuhu.push({
-        nilai: ambang.suhuWaspada,
-        label: `Ambang Waspada (${ambang.suhuWaspada}°C)`,
-      });
-    }
-    penandaSuhu.push({
-      nilai: ambang.suhuApi,
-      kelas: 'api',
-      label: `Ambang Bahaya/Api (${ambang.suhuApi}°C)`,
-    });
-    renderPenandaAmbang(elGaugeSuhu, 0, 100, penandaSuhu);
-    elSkalaAmbangSuhu.textContent =
-      ambang.fiturPanas && ambang.suhuWaspada < ambang.suhuApi
-        ? `Ambang ${ambang.suhuWaspada}° / ${ambang.suhuApi}°`
-        : `Ambang ${ambang.suhuApi}°C`;
+
+    renderPenandaAmbang(elGaugeSuhu, 0, 100, [
+      {
+        nilai: ambang.suhuApi,
+        kelas: 'api',
+        label: `Ambang Suhu Tinggi / Api (${ambang.suhuApi}°C)`,
+      },
+    ]);
+    elSkalaAmbangSuhu.textContent = `Ambang ${ambang.suhuApi}°C`;
 
     renderPenandaAmbang(elGaugeAsap, 0, 4095, [
-      { nilai: ambang.asap, kelas: 'api', label: `Ambang Asap (${ambang.asap} ADC)` },
+      {
+        nilai: ambang.asap,
+        kelas: 'api',
+        label: `Ambang Asap (${ambang.asap} ADC)`,
+      },
     ]);
     elSkalaAmbangAsap.textContent = `Ambang ${ambang.asap} ADC`;
   }
@@ -261,30 +260,24 @@
     const tema = petaStatusKeTema(dev);
     const labelStatus = petaStatusKeLabel(dev);
 
-    // Ganti tema <body>
     document.body.dataset.tema = tema;
 
-    // Bunyikan peringatan suara sekali saat baru masuk BAHAYA
     if (tema === 'bahaya' && state.temaSebelumnya !== 'bahaya') {
       bunyikanSirineBahaya();
     }
     state.temaSebelumnya = tema;
 
-    // Indikator koneksi header
     elStatusKoneksi.classList.toggle('online', online);
     elStatusKoneksi.classList.toggle('offline', !online);
     elTeksKoneksi.textContent = online ? 'PERANGKAT TERHUBUNG' : 'PERANGKAT TERPUTUS';
 
-    // Hero status
     elHeroIkon.innerHTML = IKON_HERO[tema] || IKON_HERO.offline;
     elHeroStatus.textContent = labelStatus;
     elHeroSubjudul.textContent = subjudulUntukPerangkat(dev);
 
-    // Area terpantau
     const nArea = state.perangkat.length;
     elJumlahArea.textContent = `${nArea} Area`;
 
-    // Status alarm
     if (!online || !dev?.telemetri) {
       elAlarmPill.dataset.alarm = 'offline';
       elStatusAlarm.textContent = 'Terputus';
@@ -318,16 +311,15 @@
       elLabelSuhu.className = 'gauge-status-pil error';
       elChipLembap.textContent = '💧 Error';
     } else {
-      const ambangAbnormal = ambang.fiturPanas ? ambang.suhuWaspada : ambang.suhuApi;
-      const abnormal = tel.suhu >= ambangAbnormal;
+      const abnormal = tel.suhu >= ambang.suhuApi;
       const mode = !online ? 'offline' : abnormal ? 'abnormal' : 'normal';
       setGauge(elGaugeSuhu, tel.suhu, 0, 100, mode);
       elNilaiSuhu.textContent = Number(tel.suhu).toFixed(1).replace(/\.0$/, '');
       elLabelSuhu.textContent = abnormal ? 'Abnormal' : 'Normal';
       elLabelSuhu.className = `gauge-status-pil ${abnormal ? 'abnormal' : 'normal'}`;
       elChipLembap.textContent =
-        tel.lembap !== null && tel.lembap !== undefined
-          ? `💧 ${Math.round(tel.lembap)}%`
+        tel.kelembapan !== null && tel.kelembapan !== undefined
+          ? `💧 ${Math.round(tel.kelembapan)}%`
           : '💧 --%';
     }
 
@@ -340,14 +332,15 @@
       elChipDeltaAsap.textContent = '— 0';
       elChipDeltaAsap.className = 'chip-kecil';
     } else {
-      const abnormal = tel.asap >= ambang.asap;
+      const nilaiAsap = tel.nilaiAsap ?? 0;
+      const abnormal = nilaiAsap >= ambang.asap;
       const mode = !online ? 'offline' : abnormal ? 'abnormal' : 'normal';
-      setGauge(elGaugeAsap, tel.asap, 0, 4095, mode);
-      elNilaiAsap.textContent = String(tel.asap);
+      setGauge(elGaugeAsap, nilaiAsap, 0, 4095, mode);
+      elNilaiAsap.textContent = String(nilaiAsap);
       elLabelAsap.textContent = abnormal ? 'Abnormal' : 'Normal';
       elLabelAsap.className = `gauge-status-pil ${abnormal ? 'abnormal' : 'normal'}`;
 
-      const delta = hitungDeltaAsap(tel.asap);
+      const delta = hitungDeltaAsap(nilaiAsap);
       if (delta === null || delta === 0) {
         elChipDeltaAsap.textContent = '— 0';
         elChipDeltaAsap.className = 'chip-kecil';
@@ -363,7 +356,7 @@
     // --- KARTU ZONA & MINI STAT ---
     elChipFirmware.textContent = dev?.info?.firmware ? `v${dev.info.firmware}` : 'ESP32';
     elStatVentilasi.textContent = tel
-      ? `${tel.ventilasi}° (${tel.mode_ventilasi === 'manual' ? 'Manual' : 'Otomatis'})`
+      ? `${tel.sudutServo ?? 0}° (${tel.mode_ventilasi === 'manual' ? 'Manual' : 'Otomatis'})`
       : '--°';
     elStatUptime.textContent = tel && online ? formatUptime(tel.uptime) : '--';
 
@@ -474,8 +467,8 @@
       state.kejadian = Array.isArray(snap.kejadian) ? snap.kejadian : [];
 
       const utama = getPerangkatUtama();
-      if (utama?.telemetri?.ts && Number.isInteger(utama.telemetri.asap)) {
-        catatBufferAsap(utama.telemetri.ts, utama.telemetri.asap);
+      if (utama?.telemetri?.ts && Number.isInteger(utama.telemetri.nilaiAsap)) {
+        catatBufferAsap(utama.telemetri.ts, utama.telemetri.nilaiAsap);
       }
 
       renderSemua();
@@ -496,7 +489,6 @@
       tampilkanToast('Terhubung kembali ke server dashboard', 'sukses');
     }
     pernahTerhubung = true;
-    // Ambil snapshot ulang setiap connect / reconnect agar tidak ada data bolong
     muatSnapshot();
   });
 
@@ -514,7 +506,7 @@
     dev.telemetri = data;
 
     if (dev === getPerangkatUtama()) {
-      catatBufferAsap(data.ts, data.asap);
+      catatBufferAsap(data.ts, data.nilaiAsap);
     }
 
     renderHeaderDanHero(getPerangkatUtama());
@@ -546,18 +538,14 @@
   });
 
   socket.on('kejadian', (item) => {
-    // Hindari duplikasi ID
     state.kejadian = [item, ...state.kejadian.filter((k) => k.id !== item.id)].slice(0, 10);
     renderLog();
   });
 
-  // Perbarui teks waktu relatif setiap 1 detik di browser
   setInterval(() => {
     renderWaktu();
-    // Perbarui waktu di log bila berganti hari / menit
     if (state.kejadian.length) renderLog();
   }, 1000);
 
-  // Muat awal langsung
   muatSnapshot();
 })();

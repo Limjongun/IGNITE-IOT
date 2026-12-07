@@ -1,6 +1,6 @@
 # IGNITE — Smart Safety System (IoT Fire & Smoke Detection)
 
-Dashboard pemantauan realtime dan kontrol darurat untuk **Alat Deteksi Api & Asap Berbasis ESP32** (`MQ-2` + `DHT22` → LED merah/hijau, buzzer, servo ventilasi, dan relay pompa opsional).
+Dashboard pemantauan realtime dan kontrol darurat untuk **Alat Deteksi Api & Asap Berbasis ESP32** (`MQ-2` + `DHT22` → LED hijau, buzzer sirene manual, servo ventilasi `0°/90°`, dan relay pompa otomatis).
 
 Dirancang agar berjalan **lokal di laptop**, mudah dicoba lewat **mode demo offline** maupun **simulasi Wokwi web gratis**, dan siap langsung dihubungkan ke **perangkat ESP32 fisik**.
 
@@ -15,10 +15,10 @@ flowchart LR
     subgraph ALAT["ESP32 (Fisik / Wokwi)"]
         S1[Sensor MQ-2] --> E[ESP32<br/>Logika & Aturan Keselamatan]
         S2[Sensor DHT22] --> E
-        E --> A1[LED Merah / Hijau]
-        E --> A2[Buzzer Alarm]
-        E --> A3[Servo Ventilasi 0°/90°/180°]
-        E --> A4[Relay Pompa<br/>opsional]
+        E --> A1[LED Hijau]
+        E --> A2[Buzzer Sirene Manual]
+        E --> A3[Servo Ventilasi 0°/90°]
+        E --> A4[Relay Pompa]
     end
 
     E <-- "MQTT<br/>telemetri / status / perintah / ack" --> B[(Broker MQTT<br/>Lokal atau HiveMQ)]
@@ -50,7 +50,7 @@ npm run demo
 
 Buka browser di **http://localhost:3000** (halaman riwayat lengkap & grafik historis: **http://localhost:3000/riwayat.html**).
 
-Saat `npm run demo` berjalan, ketik `asap`, `panas`, `api`, `aman`, `dht`, atau `rusak` di terminal lalu tekan **Enter** untuk melihat perubahan tema (`AMAN` / `WASPADA` / `BAHAYA`), gauge, kontrol darurat, dan log kejadian secara realtime.
+Saat `npm run demo` berjalan, ketik `asap_saja`, `suhu_saja`, `bahaya`, `aman`, `dht`, atau `rusak` di terminal lalu tekan **Enter** untuk melihat perubahan tema (`AMAN` / `WASPADA` / `BAHAYA`), gauge, kontrol darurat, dan log kejadian secara realtime.
 
 Untuk menjalankan server produksi/normal (terhubung ke broker di `server/.env`):
 
@@ -68,8 +68,8 @@ npm start
 | `npm run demo` | Jalankan broker lokal + server dashboard + simulator ESP32 sekaligus (cocok untuk coba cepat offline) |
 | `npm start` | Jalankan server dashboard sesuai konfigurasi `server/.env` |
 | `npm run broker` | Jalankan broker MQTT 3.1.1 lokal bawaan di port `1883` (tanpa perlu install Mosquitto) |
-| `npm run simulasi -- demo` | Jalankan simulator ESP32 ke broker di `server/.env` (`aman` / `asap` / `panas` / `api` / `demo`) |
-| `npm test` | Jalankan 12 pengujian otomatis End-to-End (seluruh skenario blueprint) |
+| `npm run simulasi -- demo` | Jalankan simulator ESP32 ke broker di `server/.env` (`aman` / `asap_saja` / `suhu_saja` / `bahaya` / `demo`) |
+| `npm test` | Jalankan 11 pengujian otomatis End-to-End (seluruh skenario firmware & dashboard) |
 
 ---
 
@@ -81,17 +81,25 @@ Tidak perlu mengubah kode backend atau frontend — cukup unggah firmware dan sa
 
 Sambungkan komponen ke **ESP32 DevKit** sesuai definisi di [`firmware/sketch.ino`](firmware/sketch.ino):
 
-| Komponen | Pin ESP32 | Tegangan / Catatan |
-| --- | --- | --- |
-| **Sensor MQ-2** (`AOUT`) | `GPIO 34` | VCC `5V`, GND (pembacaan ADC `0–4095`, ambang asap `2000`) |
-| **Sensor DHT22** (`DATA`) | `GPIO 4` | VCC `3.3V`, GND (ambang waspada `40°C`, ambang api `50°C`) |
-| **LED Merah** (Bahaya/Waspada) | `GPIO 25` | Anoda via resistor `220Ω`, Katoda ke GND |
-| **LED Hijau** (Aman) | `GPIO 26` | Anoda via resistor `220Ω`, Katoda ke GND |
-| **Buzzer Alarm** | `GPIO 27` | Positif ke `GPIO 27`, Negatif ke GND |
-| **Servo Ventilasi** (`PWM`) | `GPIO 18` | VCC `5V` (disarankan catu daya 5V eksternal + common GND), `0°`/`90°`/`180°` |
-| **Relay Pompa Air** *(opsional)* | `GPIO 19` | VCC `5V`, GND. Bila belum dipasang, ubah `#define FITUR_POMPA false` di `sketch.ino` |
+| Komponen | Konstanta | Pin ESP32 | Tegangan / Catatan |
+| --- | --- | --- | --- |
+| **Sensor MQ-2** (`AOUT`) | `PIN_MQ2` | `GPIO 34` | VCC `5V`, GND (ADC `0–4095`, `AMBANG_ASAP = 2000`) |
+| **Sensor DHT22** (`DATA`) | `PIN_DHT` | `GPIO 15` | VCC `3.3V`, GND (`AMBANG_SUHU_API = 50.0°C`) |
+| **Buzzer Sirene** | `PIN_BUZZER` | `GPIO 4` | Toggle manual tanpa `tone()` agar PWM servo tidak macet |
+| **Servo Ventilasi** (`PWM`) | `PIN_SERVO` | `GPIO 18` | VCC `5V`, `SERVO_TUTUP = 0°`, `SERVO_BUKA = 90°` |
+| **Pompa / Relay** | `PIN_POMPA` | `GPIO 19` | VCC `5V`, GND — **aktif otomatis** saat status `BAHAYA` |
+| **LED Hijau** (`AMAN`) | `PIN_LED_HIJAU` | `GPIO 5` | Anoda via resistor `220Ω`, Katoda ke GND |
 
-> Bila pin rangkaian Anda berbeda, ubah konstanta `PIN_*` pada baris 40–46 di [`firmware/sketch.ino`](firmware/sketch.ino).
+> Bila pin rangkaian Anda berbeda, ubah konstanta `PIN_*` pada baris 51–56 di [`firmware/sketch.ino`](firmware/sketch.ino).
+
+### Logika Status Alat (`enum Status`)
+
+| Status Firmware | Kondisi | Tema UI | Servo | Pompa | Buzzer | LED Hijau |
+| --- | --- | --- | --- | --- | --- | --- |
+| `AMAN` | `nilaiAsap < 2000` dan `suhu < 50°C` | Hijau (`AMAN`) | `0°` | Mati | Siaga | Nyala |
+| `ASAP_SAJA` | `nilaiAsap >= 2000` dan `suhu < 50°C` | Kuning (`WASPADA`) | `90°` | Mati | Siaga | Mati |
+| `SUHU_SAJA` | `nilaiAsap < 2000` dan `suhu >= 50°C` | Kuning (`WASPADA`) | `90°` | Mati | Siaga | Mati |
+| `BAHAYA` | `nilaiAsap >= 2000` **dan** `suhu >= 50°C` | Merah (`BAHAYA`) | `90°` | **Aktif** | **Sirene 2 nada** | Mati |
 
 ### 2. Install Board & Library di Arduino IDE
 
@@ -121,7 +129,6 @@ Paling cepat, stabil, dan **tetap jalan tanpa internet** selama ESP32 dan laptop
    const int   MQTT_PORT     = 1883;
 
    #define PREFIX              "ignite/x9m4kp/esp32-01"
-   #define FITUR_POMPA         false                // true jika relay pompa terpasang di GPIO 19
    ```
 3. **Upload** `firmware/sketch.ino` ke ESP32 via kabel USB dan buka **Serial Monitor (`115200 baud`)**.
 4. Ubah `server/.env` agar menunjuk ke broker lokal:
@@ -182,12 +189,12 @@ Untuk memantau lebih dari satu ruangan/ESP32:
 
 ## Fitur Utama & Aturan Keselamatan
 
-- **4 Tema UI Dinamis + Responsif:** `AMAN` (hijau), `WASPADA` (kuning — `ASAP` atau `PANAS`), `BAHAYA` (merah — `API`), dan `OFFLINE` (abu-abu dengan redup & keterangan data terakhir).
-- **Gauge SVG Setengah Lingkaran:** Tanpa library berat, penanda ambang otomatis mengikuti topik retained `info` dari ESP32, serta chip tren asap 60 detik (`▲` / `▼`).
+- **4 Tema UI Dinamis + Responsif:** `AMAN` (hijau), `WASPADA` (kuning — `ASAP_SAJA` atau `SUHU_SAJA`), `BAHAYA` (merah — asap + suhu tinggi `>= 50°C`), dan `OFFLINE` (abu-abu dengan redup & keterangan data terakhir).
+- **Gauge SVG Setengah Lingkaran:** Tanpa library berat, penanda ambang otomatis mengikuti topik retained `info` (`AMBANG_ASAP = 2000`, `AMBANG_SUHU_API = 50°C`), serta chip tren asap 60 detik (`▲` / `▼`).
 - **Kontrol Darurat Non-Optimistis:** Tombol masuk mode *loading* dan hanya berubah mengikuti state asli yang dilaporkan ESP32:
-  - **Ventilasi / Servo:** Tidak dapat ditutup saat kondisi `BAHAYA` (ditolak ESP32 → HTTP `409` + toast peringatan); mode manual otomatis berakhir bila status berubah.
-  - **Alarm / Buzzer:** Hanya aktif saat alarm berbunyi; mode senyap maksimal **5 menit** (LED merah tetap berkedip) dan **batal otomatis** bila status naik level (mis. `WASPADA → BAHAYA`).
-  - **Pompa Air / Relay:** Otomatis *disabled* bila `FITUR_POMPA` bernilai `false`; mati otomatis setelah **2 menit**.
+  - **Ventilasi / Servo (`0°` / `90°`):** Tidak dapat ditutup saat kondisi `BAHAYA` (ditolak ESP32 → HTTP `409` + toast peringatan); mode manual otomatis berakhir bila status berubah.
+  - **Alarm / Buzzer:** Sirene dua nada (`2500 / 1800 Hz`, interval `300 ms`) dengan toggle pin manual tanpa `tone()`; hanya aktif saat `BAHAYA`, mode senyap maksimal **5 menit**.
+  - **Pompa Air / Relay (`PIN_POMPA = GPIO 19`):** Aktif otomatis saat `BAHAYA`, dapat dinyalakan/dimatikan manual dari dashboard (pompa manual mati otomatis setelah **2 menit** bila tidak dalam kondisi `BAHAYA`).
 - **Log Kejadian & Riwayat (`riwayat.html`):** Grafik historis suhu & asap dari SQLite, filter level/kategori, paginasi, ekspor CSV (UTF-8 BOM), retensi data 7 hari otomatis, dan peringatan suara bahaya opsional di browser.
 
 ---

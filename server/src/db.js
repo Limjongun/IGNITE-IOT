@@ -9,7 +9,6 @@ function bukaSqlite(dbPath) {
     // Fallback ke built-in node:sqlite (Node.js 22+) bila native addon belum terkompilasi
     const { DatabaseSync } = require('node:sqlite');
     const nativeDb = new DatabaseSync(dbPath);
-    // Samakan antarmuka minimal dengan better-sqlite3
     return {
       pragma(str) {
         nativeDb.exec(`PRAGMA ${str}`);
@@ -51,14 +50,14 @@ function buatDb(dbPath, perangkatKonfig = {}) {
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS telemetri (
-      id         INTEGER PRIMARY KEY AUTOINCREMENT,
-      device_id  TEXT    NOT NULL,
-      ts         INTEGER NOT NULL,
-      asap       INTEGER NOT NULL,
-      suhu       REAL,
-      lembap     REAL,
-      dht_ok     INTEGER NOT NULL,
-      status     TEXT    NOT NULL
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      device_id   TEXT    NOT NULL,
+      ts          INTEGER NOT NULL,
+      nilaiAsap   INTEGER NOT NULL,
+      suhu        REAL,
+      kelembapan  REAL,
+      dht_ok      INTEGER NOT NULL,
+      status      TEXT    NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_telemetri_dev_ts ON telemetri(device_id, ts);
 
@@ -83,6 +82,15 @@ function buatDb(dbPath, perangkatKonfig = {}) {
     );
   `);
 
+  // Migrasi otomatis bila DB lama masih memakai kolom asap / lembap
+  const kolomTel = db.prepare('PRAGMA table_info(telemetri)').all().map((c) => c.name);
+  if (kolomTel.includes('asap') && !kolomTel.includes('nilaiAsap')) {
+    db.exec('ALTER TABLE telemetri RENAME COLUMN asap TO nilaiAsap');
+  }
+  if (kolomTel.includes('lembap') && !kolomTel.includes('kelembapan')) {
+    db.exec('ALTER TABLE telemetri RENAME COLUMN lembap TO kelembapan');
+  }
+
   // Migrasi ringan bila tabel perangkat lama belum punya kolom info_json / telemetri_json
   const kolom = db.prepare('PRAGMA table_info(perangkat)').all().map((c) => c.name);
   if (!kolom.includes('info_json')) {
@@ -101,7 +109,7 @@ function buatDb(dbPath, perangkatKonfig = {}) {
   }
 
   const stmtInsertTelemetri = db.prepare(`
-    INSERT INTO telemetri (device_id, ts, asap, suhu, lembap, dht_ok, status)
+    INSERT INTO telemetri (device_id, ts, nilaiAsap, suhu, kelembapan, dht_ok, status)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
 
@@ -155,6 +163,16 @@ function buatDb(dbPath, perangkatKonfig = {}) {
     }
   }
 
+  function normalisasiTelemetriLama(tel) {
+    if (!tel || typeof tel !== 'object') return null;
+    return {
+      ...tel,
+      nilaiAsap: tel.nilaiAsap ?? tel.asap ?? 0,
+      kelembapan: tel.kelembapan ?? tel.lembap ?? null,
+      sudutServo: tel.sudutServo ?? tel.ventilasi ?? 0,
+    };
+  }
+
   function formatBarisPerangkat(deviceId, row) {
     const meta = perangkatKonfig[deviceId] || {
       zona: deviceId,
@@ -170,7 +188,7 @@ function buatDb(dbPath, perangkatKonfig = {}) {
       status: row?.status || null,
       terakhir_dilihat: row?.terakhir_dilihat ?? null,
       info: parseJsonAman(row?.info_json),
-      telemetri: parseJsonAman(row?.telemetri_json),
+      telemetri: normalisasiTelemetriLama(parseJsonAman(row?.telemetri_json)),
     };
   }
 
@@ -179,9 +197,9 @@ function buatDb(dbPath, perangkatKonfig = {}) {
     stmtInsertTelemetri.run(
       deviceId,
       ts,
-      data.asap,
+      data.nilaiAsap,
       data.suhu,
-      data.lembap ?? null,
+      data.kelembapan ?? null,
       data.dht_ok ? 1 : 0,
       data.status
     );
@@ -276,7 +294,7 @@ function buatDb(dbPath, perangkatKonfig = {}) {
 
     const rows = db
       .prepare(
-        `SELECT ts, asap, suhu, lembap, dht_ok, status
+        `SELECT ts, nilaiAsap, suhu, kelembapan, dht_ok, status
          FROM telemetri
          WHERE device_id = ? AND ts >= ?
          ORDER BY ts ASC`
@@ -293,19 +311,18 @@ function buatDb(dbPath, perangkatKonfig = {}) {
     const hasil = [];
     for (let i = 0; i < rows.length; i += step) {
       const slice = rows.slice(i, i + step);
-      // Pertahankan nilai puncak asap & suhu agar lonjakan bahaya tetap terlihat di grafik
-      let maxAsap = slice[0].asap;
+      let maxAsap = slice[0].nilaiAsap;
       let maxSuhu = slice[0].suhu;
-      let last = slice[slice.length - 1];
+      const last = slice[slice.length - 1];
       for (const item of slice) {
-        if (item.asap > maxAsap) maxAsap = item.asap;
+        if (item.nilaiAsap > maxAsap) maxAsap = item.nilaiAsap;
         if (item.suhu !== null && (maxSuhu === null || item.suhu > maxSuhu)) maxSuhu = item.suhu;
       }
       hasil.push({
         ts: last.ts,
-        asap: maxAsap,
+        nilaiAsap: maxAsap,
         suhu: maxSuhu,
-        lembap: last.lembap,
+        kelembapan: last.kelembapan,
         dht_ok: Boolean(last.dht_ok),
         status: last.status,
       });

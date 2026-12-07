@@ -12,7 +12,7 @@
     items: [],
     hasMore: false,
     nextSebelum: null,
-    ambang: { asap: 2000, suhuWaspada: 40, suhuApi: 50 },
+    ambang: { asap: 2000, suhuApi: 50 },
   };
 
   const tabelBody = document.getElementById('tabel-body');
@@ -203,8 +203,8 @@
         .filter((r) => typeof r.suhu === 'number')
         .map((r) => ({ ts: r.ts, val: r.suhu }));
       const ptsAsap = items
-        .filter((r) => typeof r.asap === 'number')
-        .map((r) => ({ ts: r.ts, val: r.asap }));
+        .filter((r) => typeof (r.nilaiAsap ?? r.asap) === 'number')
+        .map((r) => ({ ts: r.ts, val: r.nilaiAsap ?? r.asap }));
 
       if (ptsSuhu.length) {
         const maxS = Math.max(...ptsSuhu.map((p) => p.val));
@@ -228,8 +228,7 @@
         warna: '#f5b400',
         satuan: 'Suhu °C',
         ambangList: [
-          { val: state.ambang.suhuWaspada, warna: '#f5b400', label: `Waspada ${state.ambang.suhuWaspada}°C` },
-          { val: state.ambang.suhuApi, warna: '#ef233c', label: `Api ${state.ambang.suhuApi}°C` },
+          { val: state.ambang.suhuApi, warna: '#ef233c', label: `Ambang ${state.ambang.suhuApi}°C` },
         ],
       });
 
@@ -258,13 +257,12 @@
 
       if (dev.info) {
         state.ambang.asap = Number(dev.info.ambang_asap ?? 2000);
-        state.ambang.suhuWaspada = Number(dev.info.ambang_suhu_waspada ?? 40);
         state.ambang.suhuApi = Number(dev.info.ambang_suhu_api ?? 50);
       }
 
       if (!dev.online) document.body.dataset.tema = 'offline';
-      else if (dev.status === 'API') document.body.dataset.tema = 'bahaya';
-      else if (dev.status === 'ASAP' || dev.status === 'PANAS') document.body.dataset.tema = 'waspada';
+      else if (dev.status === 'BAHAYA') document.body.dataset.tema = 'bahaya';
+      else if (dev.status === 'ASAP_SAJA' || dev.status === 'SUHU_SAJA') document.body.dataset.tema = 'waspada';
       else document.body.dataset.tema = 'aman';
     } catch {}
   }

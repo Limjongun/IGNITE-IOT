@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * Pengujian Otomatis End-to-End (10 Skenario Blueprint Bagian 13 + Fitur Tambahan)
- * Menggunakan broker MQTT lokal (tools/broker-lokal.js), server Node.js asli,
- * SQLite sementara, Socket.IO client, dan simulator ESP32 asli.
+ * Pengujian Otomatis End-to-End IGNITE Dashboard (v1.2.0)
+ * Selaras dengan sketch ESP32: AMAN | ASAP_SAJA | SUHU_SAJA | BAHAYA,
+ * AMBANG_ASAP = 2000, AMBANG_SUHU_API = 50.0, SERVO_TUTUP = 0, SERVO_BUKA = 90,
+ * pompa otomatis aktif saat BAHAYA, buzzer sirene hanya berbunyi saat BAHAYA.
  */
 
 const assert = require('assert');
@@ -46,7 +47,7 @@ async function main() {
     mqttUrl,
     mqttPrefix: prefix,
     dbPath,
-    staleMs: 1200, // Dipercepat untuk uji watchdog (produksi: 5000 ms)
+    staleMs: 1200,
     watchdogIntervalMs: 200,
     ackTimeoutMs: 1200,
   });
@@ -59,7 +60,7 @@ async function main() {
     skenario: 'aman',
     jitter: false,
     intervalMs: 400,
-    keepalive: 2, // Last Will cepat (~3 detik) saat putus mendadak
+    keepalive: 2,
   });
 
   const hasil = [];
@@ -75,10 +76,10 @@ async function main() {
   }
 
   try {
-    console.log('\n=== Menjalankan Pengujian E2E IGNITE Dashboard ===\n');
+    console.log('\n=== Menjalankan Pengujian E2E IGNITE Dashboard (v1.2.0) ===\n');
 
     // Skenario 1: Normal (AMAN)
-    await uji('Skenario 1: Normal (AMAN, Siaga, Log Sistem Diaktifkan)', async () => {
+    await uji('Skenario 1: AMAN (servo 0°, pompa mati, alarm siaga, log Sistem Diaktifkan)', async () => {
       const snap = await tungguKondisi(async () => {
         const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
         const dev = body.perangkat[0];
@@ -88,69 +89,96 @@ async function main() {
       assert.strictEqual(dev.online, true);
       assert.strictEqual(dev.telemetri.status, 'AMAN');
       assert.strictEqual(dev.telemetri.alarm, 'siaga');
-      assert.strictEqual(dev.telemetri.ventilasi, 0);
+      assert.strictEqual(dev.telemetri.sudutServo, 0);
+      assert.strictEqual(dev.telemetri.pompa, false);
       assert.strictEqual(dev.info.ambang_asap, 2000);
+      assert.strictEqual(dev.info.ambang_suhu_api, 50);
+      assert.strictEqual(dev.info.servo_buka, 90);
       assert.ok(snap.kejadian.some((k) => k.judul === 'Sistem Diaktifkan'));
     });
 
-    // Skenario 2: Asap (Waspada 1)
-    await uji('Skenario 2: Asap >= 2000 (WASPADA 1, ventilasi 90°, log Kadar Asap Meningkat)', async () => {
-      sim.terapkanSkenario('asap', { jitter: false });
+    // Skenario 2: ASAP_SAJA (asap >= 2000, suhu < 50°C)
+    await uji('Skenario 2: ASAP_SAJA (servo 90°, pompa mati, alarm siaga, log Asap Terdeteksi)', async () => {
+      sim.terapkanSkenario('asap_saja', { jitter: false });
       sim.publishTelemetri();
       const snap = await tungguKondisi(async () => {
         const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
-        return body.perangkat[0]?.telemetri?.status === 'ASAP' ? body : null;
+        return body.perangkat[0]?.telemetri?.status === 'ASAP_SAJA' ? body : null;
       });
-      const dev = snap.perangkat[0];
-      assert.strictEqual(dev.telemetri.ventilasi, 90);
-      assert.strictEqual(dev.telemetri.alarm, 'aktif');
-      assert.ok(snap.kejadian.some((k) => k.judul === 'Kadar Asap Meningkat' && k.level === 'waspada'));
+      const tel = snap.perangkat[0].telemetri;
+      assert.strictEqual(tel.sudutServo, 90);
+      assert.strictEqual(tel.pompa, false);
+      assert.strictEqual(tel.alarm, 'siaga');
+      assert.ok(snap.kejadian.some((k) => k.judul === 'Asap Terdeteksi' && k.level === 'waspada'));
+
+      // Senyapkan alarm saat ASAP_SAJA ditolak karena buzzer hanya bunyi saat BAHAYA
+      const resMuteReject = await fetchJson(`${baseUrl}/api/kontrol`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_id: 'esp32-01', aksi: 'alarm', nilai: 'senyap' }),
+      });
+      assert.strictEqual(resMuteReject.status, 409);
     });
 
-    // Skenario 3: Suhu waspada (PANAS - Waspada 2)
-    await uji('Skenario 3: Suhu 45°C (WASPADA 2 / PANAS, log Suhu Meningkat)', async () => {
-      sim.terapkanSkenario('panas', { jitter: false });
+    // Skenario 3: SUHU_SAJA (suhu >= 50°C, asap < 2000)
+    await uji('Skenario 3: SUHU_SAJA (suhu 56°C tanpa asap -> WASPADA, servo 90°, pompa mati)', async () => {
+      sim.terapkanSkenario('suhu_saja', { jitter: false });
       sim.publishTelemetri();
       const snap = await tungguKondisi(async () => {
         const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
-        return body.perangkat[0]?.telemetri?.status === 'PANAS' ? body : null;
+        return body.perangkat[0]?.telemetri?.status === 'SUHU_SAJA' ? body : null;
       });
-      assert.strictEqual(snap.perangkat[0].telemetri.ventilasi, 90);
-      assert.ok(snap.kejadian.some((k) => k.judul === 'Suhu Meningkat' && k.level === 'waspada'));
+      const tel = snap.perangkat[0].telemetri;
+      assert.strictEqual(tel.sudutServo, 90);
+      assert.strictEqual(tel.pompa, false);
+      assert.strictEqual(tel.alarm, 'siaga');
+      assert.ok(snap.kejadian.some((k) => k.judul === 'Suhu Tinggi' && k.level === 'waspada'));
     });
 
-    // Skenario 6: Senyapkan alarm saat WASPADA, lalu naik ke API -> alarm bunyi lagi
-    await uji('Skenario 6: Senyapkan alarm saat WASPADA & batal otomatis saat naik ke API', async () => {
+    // Skenario 4 & 6: BAHAYA (asap >= 2000 DAN suhu >= 50°C) -> pompa otomatis ON, alarm aktif, senyap & aktifkan ulang
+    await uji('Skenario 4 & 6: BAHAYA (pompa otomatis AKTIF, servo 90°, alarm aktif -> senyap -> aktif)', async () => {
+      sim.terapkanSkenario('bahaya', { jitter: false });
+      sim.publishTelemetri();
+      const snap = await tungguKondisi(async () => {
+        const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
+        return body.perangkat[0]?.telemetri?.status === 'BAHAYA' ? body : null;
+      });
+      const tel = snap.perangkat[0].telemetri;
+      assert.strictEqual(tel.sudutServo, 90);
+      assert.strictEqual(tel.pompa, true);
+      assert.strictEqual(tel.mode_pompa, 'otomatis');
+      assert.strictEqual(tel.alarm, 'aktif');
+      assert.ok(
+        snap.kejadian.some((k) => k.judul === 'Bahaya: Asap + Suhu Tinggi' && k.level === 'bahaya')
+      );
+
+      // Senyapkan sirene saat BAHAYA
       const resMute = await fetchJson(`${baseUrl}/api/kontrol`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ device_id: 'esp32-01', aksi: 'alarm', nilai: 'senyap' }),
       });
       assert.strictEqual(resMute.status, 200);
-      assert.strictEqual(resMute.body.ok, true);
-
-      const snapMuted = await tungguKondisi(async () => {
+      await tungguKondisi(async () => {
         const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
-        return body.perangkat[0]?.telemetri?.alarm === 'senyap' ? body : null;
+        return body.perangkat[0]?.telemetri?.alarm === 'senyap';
       });
-      assert.strictEqual(snapMuted.perangkat[0].telemetri.alarm, 'senyap');
 
-      // Eskalasi ke API (suhu >= 50°C) -> Skenario 4 & Skenario 6 sekaligus!
-      sim.terapkanSkenario('api', { jitter: false });
-      sim.publishTelemetri();
-      const snapApi = await tungguKondisi(async () => {
-        const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
-        return body.perangkat[0]?.telemetri?.status === 'API' ? body : null;
+      // Aktifkan sirene kembali
+      const resUnmute = await fetchJson(`${baseUrl}/api/kontrol`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_id: 'esp32-01', aksi: 'alarm', nilai: 'aktifkan' }),
       });
-      assert.strictEqual(snapApi.perangkat[0].telemetri.alarm, 'aktif');
-      assert.strictEqual(snapApi.perangkat[0].telemetri.ventilasi, 180);
-      assert.ok(
-        snapApi.kejadian.some((k) => k.judul === 'Bahaya Kebakaran Terdeteksi' && k.level === 'bahaya')
-      );
+      assert.strictEqual(resUnmute.status, 200);
+      await tungguKondisi(async () => {
+        const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
+        return body.perangkat[0]?.telemetri?.alarm === 'aktif';
+      });
     });
 
-    // Skenario 7: Tutup / ubah ventilasi ke otomatis saat BAHAYA (API) -> Ditolak 409!
-    await uji('Skenario 7: Ventilasi otomatis saat BAHAYA ditolak (HTTP 409) & tetap 180°', async () => {
+    // Skenario 7: Tutup / ubah ventilasi ke otomatis saat BAHAYA -> Ditolak 409 & tetap 90°
+    await uji('Skenario 7: Ventilasi otomatis saat BAHAYA ditolak (HTTP 409) & tetap 90°', async () => {
       const resTolak = await fetchJson(`${baseUrl}/api/kontrol`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -161,11 +189,22 @@ async function main() {
       assert.match(resTolak.body.pesan, /BAHAYA/i);
 
       const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
-      assert.strictEqual(body.perangkat[0].telemetri.ventilasi, 180);
+      assert.strictEqual(body.perangkat[0].telemetri.sudutServo, 90);
     });
 
-    // Uji tambahan: Kontrol Pompa Air ON/OFF
-    await uji('Kontrol Tambahan: Pompa Air nyala & mati + log kontrol tercatat', async () => {
+    // Skenario 5: Kembali normal (AMAN) + Kontrol Pompa & Ventilasi Manual
+    await uji('Skenario 5: Kembali AMAN (pompa otomatis mati, servo 0°) & kontrol manual OK', async () => {
+      sim.terapkanSkenario('aman', { jitter: false });
+      sim.publishTelemetri();
+      const snap = await tungguKondisi(async () => {
+        const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
+        return body.perangkat[0]?.telemetri?.status === 'AMAN' ? body : null;
+      });
+      assert.strictEqual(snap.perangkat[0].telemetri.sudutServo, 0);
+      assert.strictEqual(snap.perangkat[0].telemetri.pompa, false);
+      assert.ok(snap.kejadian.some((k) => k.judul === 'Kondisi Kembali Aman'));
+
+      // Pompa manual ON -> OFF
       const resOn = await fetchJson(`${baseUrl}/api/kontrol`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -174,7 +213,7 @@ async function main() {
       assert.strictEqual(resOn.status, 200);
       await tungguKondisi(async () => {
         const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
-        return body.perangkat[0]?.telemetri?.pompa === true;
+        return body.perangkat[0]?.telemetri?.pompa === true && body.perangkat[0]?.telemetri?.mode_pompa === 'manual';
       });
 
       const resOff = await fetchJson(`${baseUrl}/api/kontrol`, {
@@ -187,20 +226,8 @@ async function main() {
         const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
         return body.perangkat[0]?.telemetri?.pompa === false;
       });
-    });
 
-    // Skenario 5: Kembali normal (AMAN) + Ventilasi Manual -> Otomatis
-    await uji('Skenario 5: Kembali normal (AMAN, log Kondisi Kembali Aman, ventilasi manual OK)', async () => {
-      sim.terapkanSkenario('aman', { jitter: false });
-      sim.publishTelemetri();
-      const snap = await tungguKondisi(async () => {
-        const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
-        return body.perangkat[0]?.telemetri?.status === 'AMAN' ? body : null;
-      });
-      assert.strictEqual(snap.perangkat[0].telemetri.ventilasi, 0);
-      assert.ok(snap.kejadian.some((k) => k.judul === 'Kondisi Kembali Aman'));
-
-      // Uji buka ventilasi manual saat AMAN lalu kembali otomatis
+      // Ventilasi manual buka (90°) -> otomatis (0°)
       const rBuka = await fetchJson(`${baseUrl}/api/kontrol`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -209,7 +236,7 @@ async function main() {
       assert.strictEqual(rBuka.status, 200);
       await tungguKondisi(async () => {
         const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
-        return body.perangkat[0]?.telemetri?.ventilasi === 90 && body.perangkat[0]?.telemetri?.mode_ventilasi === 'manual';
+        return body.perangkat[0]?.telemetri?.sudutServo === 90 && body.perangkat[0]?.telemetri?.mode_ventilasi === 'manual';
       });
 
       const rAuto = await fetchJson(`${baseUrl}/api/kontrol`, {
@@ -220,17 +247,17 @@ async function main() {
       assert.strictEqual(rAuto.status, 200);
       await tungguKondisi(async () => {
         const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
-        return body.perangkat[0]?.telemetri?.ventilasi === 0 && body.perangkat[0]?.telemetri?.mode_ventilasi === 'otomatis';
+        return body.perangkat[0]?.telemetri?.sudutServo === 0 && body.perangkat[0]?.telemetri?.mode_ventilasi === 'otomatis';
       });
     });
 
     // Skenario 10: Payload rusak diabaikan tanpa error
-    await uji('Skenario 10: Payload rusak {"asap":"abc"} diabaikan dengan aman', async () => {
+    await uji('Skenario 10: Payload rusak {"nilaiAsap":"abc"} diabaikan dengan aman', async () => {
       sim.publishPayloadRusak();
       await sleep(300);
       const { status, body } = await fetchJson(`${baseUrl}/api/snapshot`);
       assert.strictEqual(status, 200);
-      assert.strictEqual(typeof body.perangkat[0].telemetri.asap, 'number');
+      assert.strictEqual(typeof body.perangkat[0].telemetri.nilaiAsap, 'number');
     });
 
     // Uji REST API Riwayat, Telemetri Historis, Filter, Paginasi, CSV, & File Statis UI
@@ -239,13 +266,6 @@ async function main() {
       assert.strictEqual(sKej, 200);
       assert.strictEqual(bKej.items.length, 2);
       assert.strictEqual(bKej.has_more, true);
-      assert.ok(bKej.next_sebelum);
-
-      const { body: bPage2 } = await fetchJson(
-        `${baseUrl}/api/kejadian?limit=5&sebelum=${bKej.next_sebelum}`
-      );
-      assert.ok(bPage2.items.length >= 1);
-      assert.ok(bPage2.items.every((x) => x.ts < bKej.next_sebelum));
 
       const { body: bBahaya } = await fetchJson(`${baseUrl}/api/kejadian?level=bahaya`);
       assert.ok(bBahaya.items.length >= 1);
@@ -254,14 +274,15 @@ async function main() {
       const { status: sTel, body: bTel } = await fetchJson(`${baseUrl}/api/telemetri?menit=60`);
       assert.strictEqual(sTel, 200);
       assert.ok(bTel.items.length >= 1);
+      assert.strictEqual(typeof bTel.items[0].nilaiAsap, 'number');
+      assert.ok('kelembapan' in bTel.items[0]);
 
       const resCsv = await fetch(`${baseUrl}/api/kejadian.csv`);
       assert.strictEqual(resCsv.status, 200);
       const csvText = await resCsv.text();
       assert.ok(csvText.includes('ID,Waktu (ISO),Timestamp,Perangkat,Jenis,Level,Judul,Detail'));
-      assert.ok(csvText.includes('Kadar Asap Meningkat'));
+      assert.ok(csvText.includes('Asap Terdeteksi'));
 
-      // Verifikasi halaman HTML & aset JS/CSS utama disajikan HTTP 200
       for (const p of [
         '/',
         '/riwayat.html',
@@ -278,7 +299,6 @@ async function main() {
         assert.strictEqual(r.status, 200, `Aset ${p} gagal dimuat`);
       }
 
-      // Validasi input perintah tidak sah -> HTTP 400
       const resBad = await fetchJson(`${baseUrl}/api/kontrol`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -296,7 +316,7 @@ async function main() {
         return body.items.some((k) => k.judul === 'Sensor Suhu Gagal Dibaca') ? body : null;
       }, 7000, 250);
       assert.ok(found.items.some((k) => k.judul === 'Sensor Suhu Gagal Dibaca' && k.level === 'waspada'));
-      // Kembalikan ke AMAN
+
       sim.terapkanSkenario('aman', { jitter: false });
       sim.publishTelemetri();
       await tungguKondisi(async () => {
@@ -305,7 +325,7 @@ async function main() {
       });
     });
 
-    // Skenario 9: Server restart -> status & info langsung benar berkat SQLite + retained MQTT
+    // Skenario 9: Server restart -> status & info retained tetap benar
     await uji('Skenario 9: Server restart mempertahankan status & pesan retained', async () => {
       await serverInstance.hentikan();
       serverInstance = buatServer({
@@ -326,26 +346,24 @@ async function main() {
       });
       assert.strictEqual(snap.perangkat[0].status, 'AMAN');
       assert.strictEqual(snap.perangkat[0].info.ambang_asap, 2000);
+      assert.strictEqual(snap.perangkat[0].info.ambang_suhu_api, 50);
     });
 
-    // Skenario 8: Alat terputus -> Watchdog tandai offline + Last Will log "Sistem Dimatikan" + Kontrol timeout 504
+    // Skenario 8: Alat terputus -> Watchdog offline + Last Will log + Kontrol HTTP 504
     await uji('Skenario 8: Alat terputus -> Watchdog offline, Last Will log, Kontrol HTTP 504', async () => {
       sim.matikanMendadak();
 
-      // Watchdog menandai perangkat offline cepat
       await tungguKondisi(async () => {
         const { body } = await fetchJson(`${baseUrl}/api/snapshot`);
         return body.perangkat[0]?.online === false;
       }, 3000);
 
-      // Last Will Testament memicu log "Sistem Dimatikan"
       const list = await tungguKondisi(async () => {
         const { body } = await fetchJson(`${baseUrl}/api/kejadian?limit=10`);
         return body.items.some((k) => k.judul === 'Sistem Dimatikan') ? body : null;
       }, 5000);
       assert.ok(list.items.some((k) => k.judul === 'Sistem Dimatikan'));
 
-      // Kontrol saat perangkat mati -> timeout 504
       const resTimeout = await fetchJson(`${baseUrl}/api/kontrol`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -26,30 +26,16 @@
     },
     {
       "type": "wokwi-led",
-      "id": "led_merah",
-      "top": 40,
-      "left": -140,
-      "attrs": { "color": "red", "label": "BAHAYA" }
-    },
-    {
-      "type": "wokwi-resistor",
-      "id": "r_merah",
-      "top": 100,
-      "left": -140,
-      "attrs": { "value": "220" }
-    },
-    {
-      "type": "wokwi-led",
       "id": "led_hijau",
       "top": 40,
-      "left": -210,
+      "left": -180,
       "attrs": { "color": "green", "label": "AMAN" }
     },
     {
       "type": "wokwi-resistor",
       "id": "r_hijau",
       "top": 100,
-      "left": -210,
+      "left": -180,
       "attrs": { "value": "220" }
     },
     {
@@ -94,21 +80,17 @@
 
     [ "dht:VCC", "esp:3V3", "red", [] ],
     [ "dht:GND", "esp:GND.1", "black", [] ],
-    [ "dht:SDA", "esp:4", "cyan", [] ],
+    [ "dht:SDA", "esp:15", "cyan", [] ],
 
     [ "mq2:VCC", "esp:5V", "red", [] ],
     [ "mq2:GND", "esp:GND.2", "black", [] ],
     [ "mq2:AOUT", "esp:34", "orange", [] ],
 
-    [ "esp:25", "r_merah:1", "red", [] ],
-    [ "r_merah:2", "led_merah:A", "red", [] ],
-    [ "led_merah:C", "esp:GND.2", "black", [] ],
-
-    [ "esp:26", "r_hijau:1", "green", [] ],
+    [ "esp:5", "r_hijau:1", "green", [] ],
     [ "r_hijau:2", "led_hijau:A", "green", [] ],
     [ "led_hijau:C", "esp:GND.2", "black", [] ],
 
-    [ "esp:27", "buzzer:2", "purple", [] ],
+    [ "esp:4", "buzzer:2", "purple", [] ],
     [ "buzzer:1", "esp:GND.2", "black", [] ],
 
     [ "servo:V+", "esp:5V", "red", [] ],

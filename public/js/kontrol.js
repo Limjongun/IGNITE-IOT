@@ -66,10 +66,12 @@ window.IgniteKontrol = (function () {
       const online = Boolean(perangkatUtama?.online);
       const tel = perangkatUtama?.telemetri || null;
       const info = perangkatUtama?.info || null;
+      const status = tel?.status || perangkatUtama?.status || 'AMAN';
 
-      // 1. Pompa Air / Relay
-      const fiturPompa = info?.fitur?.pompa !== false; // tampil disabled bila eksplisit false
+      // 1. Pompa Air / Relay (PIN_POMPA = GPIO 19, otomatis AKTIF saat BAHAYA)
+      const fiturPompa = info?.fitur?.pompa !== false;
       const pompaNyala = Boolean(tel?.pompa);
+      const pompaManual = tel?.mode_pompa === 'manual';
       btnPompa.classList.toggle('loading', sedangLoading.pompa);
       btnPompa.classList.toggle('aktif', online && fiturPompa && pompaNyala);
       setIkonTombol(btnPompa, sedangLoading.pompa);
@@ -85,15 +87,21 @@ window.IgniteKontrol = (function () {
       } else {
         btnPompa.disabled = sedangLoading.pompa;
         labelPompa.textContent = pompaNyala ? 'Matikan Pompa' : 'Nyalakan Pompa';
-        ketPompa.textContent = pompaNyala
-          ? 'Pompa menyala · mati otomatis setelah 2 menit'
-          : 'Pompa mati · siap dinyalakan';
+        if (pompaNyala) {
+          ketPompa.textContent =
+            status === 'BAHAYA' && !pompaManual
+              ? 'Aktif otomatis saat BAHAYA'
+              : status === 'BAHAYA'
+                ? 'Menyala · tetap aktif selama BAHAYA'
+                : 'Menyala manual · mati otomatis setelah 2 menit';
+        } else {
+          ketPompa.textContent = 'Pompa mati · siap dinyalakan';
+        }
       }
 
-      // 2. Ventilasi / Servo
+      // 2. Ventilasi / Servo (SERVO_TUTUP = 0°, SERVO_BUKA = 90°)
       const modeManual = tel?.mode_ventilasi === 'manual';
-      const sudut = tel?.ventilasi ?? 0;
-      const status = tel?.status || perangkatUtama?.status || 'AMAN';
+      const sudutServo = tel?.sudutServo ?? 0;
       btnVentilasi.classList.toggle('loading', sedangLoading.ventilasi);
       btnVentilasi.classList.toggle('aktif', online && modeManual);
       setIkonTombol(btnVentilasi, sedangLoading.ventilasi);
@@ -105,16 +113,16 @@ window.IgniteKontrol = (function () {
       } else {
         btnVentilasi.disabled = sedangLoading.ventilasi;
         labelVentilasi.textContent = modeManual ? 'Kembali Otomatis' : 'Buka Ventilasi';
-        if (status === 'API') {
-          ketVentilasi.textContent = `Terbuka penuh (${sudut}°) · terkunci saat BAHAYA`;
+        if (status === 'BAHAYA') {
+          ketVentilasi.textContent = `Terbuka (${sudutServo}°) · terkunci saat BAHAYA`;
         } else if (modeManual) {
-          ketVentilasi.textContent = `Mode manual · terbuka ${sudut}°`;
+          ketVentilasi.textContent = `Mode manual · terbuka ${sudutServo}°`;
         } else {
-          ketVentilasi.textContent = `Mode otomatis · posisi ${sudut}°`;
+          ketVentilasi.textContent = `Mode otomatis · posisi ${sudutServo}°`;
         }
       }
 
-      // 3. Alarm / Buzzer
+      // 3. Alarm / Buzzer (sirene 2 nada, hanya aktif saat BAHAYA)
       const alarm = tel?.alarm || 'siaga';
       const alarmAktif = alarm === 'aktif';
       const alarmSenyap = alarm === 'senyap';
@@ -129,16 +137,16 @@ window.IgniteKontrol = (function () {
       } else if (alarm === 'siaga') {
         btnAlarm.disabled = true;
         labelAlarm.textContent = 'Senyapkan Alarm';
-        ketAlarm.textContent = 'Alarm siaga · hanya aktif saat berbunyi';
+        ketAlarm.textContent = 'Alarm siaga · sirene hanya berbunyi saat BAHAYA';
       } else if (alarmSenyap) {
         btnAlarm.disabled = sedangLoading.alarm;
         labelAlarm.textContent = 'Aktifkan Alarm';
-        ketAlarm.textContent = 'Disenyapkan maks. 5 mnt · LED merah tetap berkedip';
+        ketAlarm.textContent = 'Disenyapkan maks. 5 mnt · pompa & ventilasi tetap aktif';
       } else {
         btnAlarm.disabled = sedangLoading.alarm;
         labelAlarm.textContent = 'Senyapkan Alarm';
         ketAlarm.textContent = alarmAktif
-          ? 'Buzzer sedang berbunyi · klik untuk senyapkan'
+          ? 'Sirene sedang berbunyi · klik untuk senyapkan'
           : 'Siap dikendalikan';
       }
     }
@@ -199,7 +207,6 @@ window.IgniteKontrol = (function () {
     btnVentilasi.addEventListener('click', () => kirim('ventilasi'));
     btnAlarm.addEventListener('click', () => kirim('alarm'));
 
-    // Inisialisasi ikon awal
     setIkonTombol(btnPompa, false);
     setIkonTombol(btnVentilasi, false);
     setIkonTombol(btnAlarm, false);

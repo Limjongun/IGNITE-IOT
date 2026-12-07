@@ -1,27 +1,28 @@
 #!/usr/bin/env node
 /**
  * IGNITE — Simulator Perangkat ESP32 via MQTT
- * Memungkinkan pengujian UI dan aturan keselamatan tanpa menyalakan Wokwi.
+ * Diselaraskan 100% dengan variabel & logika firmware/sketch.ino:
+ *   - AMBANG_ASAP = 2000, AMBANG_SUHU_API = 50.0
+ *   - SERVO_TUTUP = 0, SERVO_BUKA = 90
+ *   - Status: AMAN | ASAP_SAJA | SUHU_SAJA | BAHAYA
+ *   - Pompa otomatis AKTIF saat BAHAYA (adaAsap && suhuTinggi)
+ *   - Buzzer sirene dua nada (2500/1800 Hz, 300 ms) hanya aktif saat BAHAYA
  *
  * Pemakaian:
  *   node tools/simulasi.js [skenario] [--broker=mqtt://...] [--prefix=ignite/...] [--no-pompa]
  *
  * Skenario:
- *   aman       (default) -> suhu ~29°C, asap ~480 ADC
- *   asap                 -> suhu ~31°C, asap ~2730 ADC (Waspada 1)
- *   panas                -> suhu ~45°C, asap ~620 ADC  (Waspada 2)
- *   api                  -> suhu ~68°C, asap ~3200 ADC (Bahaya)
- *   dht_error            -> dht_ok = false (uji error sensor DHT22)
- *   demo                 -> berputar otomatis: AMAN -> ASAP -> PANAS -> API -> AMAN
- *
- * Saat berjalan, ketik perintah di terminal lalu Enter untuk ubah skenario langsung:
- *   aman | asap | panas | api | dht | rusak | quit
+ *   aman                 (default) -> suhu ~29°C, nilaiAsap ~480 ADC
+ *   asap_saja  (asap)              -> suhu ~31°C, nilaiAsap ~2730 ADC (Waspada 1)
+ *   suhu_saja  (suhu)              -> suhu ~56°C, nilaiAsap ~620 ADC  (Waspada 2)
+ *   bahaya     (api)               -> suhu ~68°C, nilaiAsap ~3250 ADC (Bahaya: asap + suhu)
+ *   dht_error  (dht)               -> dht_ok = false (uji error sensor DHT22)
+ *   demo                           -> berputar: AMAN -> ASAP_SAJA -> SUHU_SAJA -> BAHAYA -> AMAN
  */
 
 const path = require('path');
 const readline = require('readline');
 
-// Muat modul dari folder server/node_modules
 const serverDir = path.resolve(__dirname, '..', 'server');
 require(path.join(serverDir, 'node_modules', 'dotenv')).config({
   path: path.join(serverDir, '.env'),
@@ -29,8 +30,11 @@ require(path.join(serverDir, 'node_modules', 'dotenv')).config({
 const mqtt = require(path.join(serverDir, 'node_modules', 'mqtt'));
 
 const AMBANG_ASAP = 2000;
-const AMBANG_SUHU_WASPADA = 40.0;
 const AMBANG_SUHU_API = 50.0;
+const SERVO_TUTUP = 0;
+const SERVO_BUKA = 90;
+const INTERVAL_BACA = 1000;
+const INTERVAL_SIRENE = 300;
 const DURASI_SENYAP_MAX_MS = 5 * 60 * 1000;
 const DURASI_POMPA_MAX_MS = 2 * 60 * 1000;
 
@@ -54,15 +58,16 @@ function parseArgs(argv) {
   return args;
 }
 
-function tingkat(s) {
-  if (s === 'API') return 2;
-  if (s === 'ASAP' || s === 'PANAS') return 1;
-  return 0;
+function namaStatus(s) {
+  if (s === 'ASAP_SAJA') return 'ASAP TERDETEKSI';
+  if (s === 'SUHU_SAJA') return 'SUHU TINGGI';
+  if (s === 'BAHAYA') return 'BAHAYA: ASAP + SUHU TINGGI';
+  return 'AMAN';
 }
 
-function sudutOtomatis(s) {
-  if (s === 'API') return 180;
-  if (s === 'ASAP' || s === 'PANAS') return 90;
+function tingkatKeparahan(s) {
+  if (s === 'BAHAYA') return 2;
+  if (s === 'ASAP_SAJA' || s === 'SUHU_SAJA') return 1;
   return 0;
 }
 
@@ -72,22 +77,24 @@ function buatSimulator(opsi = {}) {
   const deviceId = opsi.deviceId || 'esp32-01';
   const fiturPompa = opsi.fiturPompa !== false;
   const keepalive = opsi.keepalive ?? 15;
-  const intervalMs = opsi.intervalMs ?? 1000;
+  const intervalMs = opsi.intervalMs ?? INTERVAL_BACA;
   const baseTopic = `${prefix}/${deviceId}`;
 
   const startedAt = Date.now();
   const state = {
     skenario: opsi.skenario || 'aman',
-    asap: 480,
+    nilaiAsap: 480,
     suhu: 29.0,
-    lembap: 55.0,
+    kelembapan: 55.0,
     dht_ok: true,
     status: 'AMAN',
-    ventilasi: 0,
-    mode_ventilasi: 'otomatis',
+    statusLama: 'AMAN',
+    sudutServo: SERVO_TUTUP,
+    ventilasiManual: false,
     alarmSenyap: false,
     tMulaiSenyap: 0,
-    pompa: false,
+    pompaNyala: false,
+    pompaManual: false,
     tMulaiPompa: 0,
   };
 
@@ -106,29 +113,50 @@ function buatSimulator(opsi = {}) {
     },
   });
 
+  function aturServo() {
+    if (state.status === 'ASAP_SAJA' || state.status === 'SUHU_SAJA' || state.status === 'BAHAYA') {
+      state.sudutServo = SERVO_BUKA;
+    } else {
+      state.sudutServo = state.ventilasiManual ? SERVO_BUKA : SERVO_TUTUP;
+    }
+  }
+
+  function aturPompa(nyala, manual) {
+    if (!fiturPompa) {
+      state.pompaNyala = false;
+      state.pompaManual = false;
+      return;
+    }
+    state.pompaNyala = nyala;
+    state.pompaManual = manual;
+    if (nyala && manual) {
+      state.tMulaiPompa = Date.now();
+    }
+  }
+
   function terapkanSkenario(nama, { jitter = true } = {}) {
     state.skenario = nama;
     const j = (rentang) => (jitter ? Math.round((Math.random() - 0.5) * rentang) : 0);
 
     if (nama === 'aman') {
-      state.asap = Math.max(0, 480 + j(80));
+      state.nilaiAsap = Math.max(0, 480 + j(80));
       state.suhu = Math.round((29.0 + (jitter ? (Math.random() - 0.5) * 1.2 : 0)) * 10) / 10;
-      state.lembap = 55.0;
+      state.kelembapan = 55.0;
       state.dht_ok = true;
-    } else if (nama === 'asap') {
-      state.asap = Math.min(4095, 2730 + j(120));
+    } else if (nama === 'asap_saja' || nama === 'asap') {
+      state.nilaiAsap = Math.min(4095, 2730 + j(120));
       state.suhu = 31.5;
-      state.lembap = 48.0;
+      state.kelembapan = 48.0;
       state.dht_ok = true;
-    } else if (nama === 'panas') {
-      state.asap = Math.max(0, 620 + j(60));
-      state.suhu = 45.0;
-      state.lembap = 36.0;
+    } else if (nama === 'suhu_saja' || nama === 'suhu' || nama === 'panas') {
+      state.nilaiAsap = Math.max(0, 620 + j(60));
+      state.suhu = 56.0;
+      state.kelembapan = 34.0;
       state.dht_ok = true;
-    } else if (nama === 'api') {
-      state.asap = Math.min(4095, 3250 + j(160));
+    } else if (nama === 'bahaya' || nama === 'api') {
+      state.nilaiAsap = Math.min(4095, 3250 + j(160));
       state.suhu = 68.0;
-      state.lembap = 24.0;
+      state.kelembapan = 24.0;
       state.dht_ok = true;
     } else if (nama === 'dht_error' || nama === 'dht') {
       state.dht_ok = false;
@@ -138,23 +166,31 @@ function buatSimulator(opsi = {}) {
   }
 
   function evaluasiStatus() {
+    const adaAsap = state.nilaiAsap >= AMBANG_ASAP;
+    const suhuTinggi = state.suhu >= AMBANG_SUHU_API;
+
     let statusBaru = 'AMAN';
-    if (state.dht_ok && state.suhu >= AMBANG_SUHU_API) statusBaru = 'API';
-    else if (state.asap >= AMBANG_ASAP) statusBaru = 'ASAP';
-    else if (state.dht_ok && state.suhu >= AMBANG_SUHU_WASPADA) statusBaru = 'PANAS';
+    if (adaAsap && suhuTinggi) statusBaru = 'BAHAYA';
+    else if (adaAsap) statusBaru = 'ASAP_SAJA';
+    else if (suhuTinggi) statusBaru = 'SUHU_SAJA';
     else statusBaru = 'AMAN';
 
     if (statusBaru !== state.status) {
       const sebelumnya = state.status;
       state.status = statusBaru;
-      state.mode_ventilasi = 'otomatis';
-      state.ventilasi = sudutOtomatis(statusBaru);
+      state.statusLama = sebelumnya;
+      state.ventilasiManual = false;
+      state.pompaManual = false;
 
-      if (statusBaru === 'AMAN' || tingkat(statusBaru) > tingkat(sebelumnya)) {
+      if (statusBaru !== 'BAHAYA' || tingkatKeparahan(statusBaru) > tingkatKeparahan(sebelumnya)) {
         state.alarmSenyap = false;
       }
 
+      aturPompa(statusBaru === 'BAHAYA', false);
+      aturServo();
       publishStatus(sebelumnya);
+    } else {
+      aturServo();
     }
   }
 
@@ -163,8 +199,13 @@ function buatSimulator(opsi = {}) {
     if (state.alarmSenyap && now - state.tMulaiSenyap >= DURASI_SENYAP_MAX_MS) {
       state.alarmSenyap = false;
     }
-    if (state.pompa && now - state.tMulaiPompa >= DURASI_POMPA_MAX_MS) {
-      state.pompa = false;
+    if (
+      state.pompaNyala &&
+      state.pompaManual &&
+      state.status !== 'BAHAYA' &&
+      now - state.tMulaiPompa >= DURASI_POMPA_MAX_MS
+    ) {
+      aturPompa(false, false);
     }
   }
 
@@ -173,10 +214,13 @@ function buatSimulator(opsi = {}) {
       `${baseTopic}/info`,
       JSON.stringify({
         ambang_asap: AMBANG_ASAP,
-        ambang_suhu_waspada: AMBANG_SUHU_WASPADA,
         ambang_suhu_api: AMBANG_SUHU_API,
-        fitur: { pompa: fiturPompa, panas: true },
-        firmware: '1.1.0-sim',
+        servo_tutup: SERVO_TUTUP,
+        servo_buka: SERVO_BUKA,
+        interval_baca: INTERVAL_BACA,
+        interval_sirene: INTERVAL_SIRENE,
+        fitur: { pompa: fiturPompa },
+        firmware: '1.2.0-sim',
       }),
       { qos: 1, retain: true }
     );
@@ -189,7 +233,8 @@ function buatSimulator(opsi = {}) {
       JSON.stringify({
         status: state.status,
         sebelumnya,
-        asap: state.asap,
+        namaStatus: namaStatus(state.status),
+        nilaiAsap: state.nilaiAsap,
         suhu: state.suhu,
       }),
       { qos: 1, retain: true }
@@ -200,16 +245,17 @@ function buatSimulator(opsi = {}) {
     if (!client.connected) return;
     cekTimerKeselamatan();
     const payload = {
-      v: 1,
-      asap: state.asap,
+      v: 2,
+      nilaiAsap: state.nilaiAsap,
       suhu: state.suhu,
-      lembap: state.lembap,
+      kelembapan: state.kelembapan,
       dht_ok: state.dht_ok,
       status: state.status,
-      ventilasi: state.ventilasi,
-      mode_ventilasi: state.mode_ventilasi,
-      alarm: state.alarmSenyap ? 'senyap' : state.status === 'AMAN' ? 'siaga' : 'aktif',
-      pompa: state.pompa,
+      sudutServo: state.sudutServo,
+      mode_ventilasi: state.ventilasiManual ? 'manual' : 'otomatis',
+      alarm: state.status !== 'BAHAYA' ? 'siaga' : state.alarmSenyap ? 'senyap' : 'aktif',
+      pompa: state.pompaNyala,
+      mode_pompa: state.pompaManual ? 'manual' : 'otomatis',
       uptime: Date.now() - startedAt,
     };
     client.publish(`${baseTopic}/telemetri`, JSON.stringify(payload), { qos: 0, retain: false });
@@ -217,7 +263,7 @@ function buatSimulator(opsi = {}) {
 
   function publishPayloadRusak() {
     if (!client.connected) return;
-    client.publish(`${baseTopic}/telemetri`, '{"asap":"abc","suhu":"rusak"}', { qos: 0 });
+    client.publish(`${baseTopic}/telemetri`, '{"nilaiAsap":"abc","suhu":"rusak"}', { qos: 0 });
   }
 
   function tanganiPerintah(raw) {
@@ -233,21 +279,21 @@ function buatSimulator(opsi = {}) {
 
     if (aksi === 'ventilasi') {
       if (nilai === 'buka') {
-        state.mode_ventilasi = 'manual';
-        state.ventilasi = state.status === 'API' ? 180 : 90;
+        state.ventilasiManual = true;
+        aturServo();
         ok = true;
         pesan =
-          state.status === 'API'
-            ? 'Ventilasi tetap terbuka penuh (180°) karena BAHAYA'
+          state.status === 'BAHAYA'
+            ? 'Ventilasi tetap terbuka (90°) karena BAHAYA'
             : 'Ventilasi dibuka manual (90°)';
       } else if (nilai === 'otomatis') {
-        if (state.status === 'API') {
-          state.ventilasi = 180;
+        if (state.status === 'BAHAYA') {
+          aturServo();
           ok = false;
           pesan = 'Ventilasi tidak bisa ditutup saat BAHAYA';
         } else {
-          state.mode_ventilasi = 'otomatis';
-          state.ventilasi = sudutOtomatis(state.status);
+          state.ventilasiManual = false;
+          aturServo();
           ok = true;
           pesan =
             state.status === 'AMAN'
@@ -258,26 +304,26 @@ function buatSimulator(opsi = {}) {
         if (state.status !== 'AMAN') {
           ok = false;
           pesan =
-            state.status === 'API'
+            state.status === 'BAHAYA'
               ? 'Ventilasi tidak bisa ditutup saat BAHAYA'
-              : 'Ventilasi tidak bisa ditutup saat WASPADA';
+              : 'Ventilasi tidak bisa ditutup saat kondisi WASPADA';
         } else {
-          state.mode_ventilasi = 'otomatis';
-          state.ventilasi = 0;
+          state.ventilasiManual = false;
+          aturServo();
           ok = true;
           pesan = 'Ventilasi ditutup (0°)';
         }
       }
     } else if (aksi === 'alarm') {
       if (nilai === 'senyap') {
-        if (state.status === 'AMAN') {
+        if (state.status !== 'BAHAYA') {
           ok = false;
-          pesan = 'Alarm sedang siaga (tidak berbunyi)';
+          pesan = 'Alarm sedang siaga (buzzer hanya berbunyi saat BAHAYA)';
         } else {
           state.alarmSenyap = true;
           state.tMulaiSenyap = Date.now();
           ok = true;
-          pesan = 'Alarm disenyapkan maksimal 5 menit (LED merah tetap berkedip)';
+          pesan = 'Alarm disenyapkan maksimal 5 menit (pompa & ventilasi tetap aktif)';
         }
       } else if (nilai === 'aktifkan') {
         state.alarmSenyap = false;
@@ -289,12 +335,14 @@ function buatSimulator(opsi = {}) {
         ok = false;
         pesan = 'Fitur pompa tidak tersedia pada perangkat ini';
       } else if (nilai === 'nyala') {
-        state.pompa = true;
-        state.tMulaiPompa = Date.now();
+        aturPompa(true, true);
         ok = true;
-        pesan = 'Pompa air dinyalakan (mati otomatis setelah 2 menit)';
+        pesan =
+          state.status === 'BAHAYA'
+            ? 'Pompa air dinyalakan (tetap aktif selama BAHAYA)'
+            : 'Pompa air dinyalakan manual (mati otomatis setelah 2 menit)';
       } else if (nilai === 'mati') {
-        state.pompa = false;
+        aturPompa(false, state.status === 'BAHAYA');
         ok = true;
         pesan = 'Pompa air dimatikan';
       }
@@ -325,7 +373,7 @@ function buatSimulator(opsi = {}) {
     }, intervalMs);
 
     if (state.skenario === 'demo' && !demoTimer) {
-      const urutan = ['aman', 'asap', 'panas', 'api', 'aman'];
+      const urutan = ['aman', 'asap_saja', 'suhu_saja', 'bahaya', 'aman'];
       let idx = 0;
       state._demoStep = urutan[0];
       demoTimer = setInterval(() => {
@@ -344,7 +392,6 @@ function buatSimulator(opsi = {}) {
   });
 
   function matikanMendadak() {
-    // Tutup TCP secara paksa agar broker memicu Last Will Testament ("0")
     if (timer) clearInterval(timer);
     if (demoTimer) clearInterval(demoTimer);
     client.options.reconnectPeriod = 0;
@@ -376,11 +423,11 @@ function buatSimulator(opsi = {}) {
 if (require.main === module) {
   const args = parseArgs(process.argv.slice(2));
   console.log(`========================================================`);
-  console.log(`  IGNITE Simulator ESP32`);
+  console.log(`  IGNITE Simulator ESP32 (v1.2.0)`);
   console.log(`  Broker     : ${args.broker}`);
   console.log(`  Topik      : ${args.prefix}/${args.deviceId}/...`);
   console.log(`  Skenario   : ${args.skenario.toUpperCase()} | Pompa: ${args.fiturPompa}`);
-  console.log(`  Perintah   : aman | asap | panas | api | dht | rusak | quit`);
+  console.log(`  Perintah   : aman | asap_saja | suhu_saja | bahaya | dht | rusak | quit`);
   console.log(`========================================================`);
 
   const sim = buatSimulator(args);
@@ -391,7 +438,7 @@ if (require.main === module) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     rl.on('line', async (line) => {
       const cmd = line.trim().toLowerCase();
-      if (['aman', 'asap', 'panas', 'api', 'dht', 'dht_error'].includes(cmd)) {
+      if (['aman', 'asap', 'asap_saja', 'suhu', 'suhu_saja', 'panas', 'bahaya', 'api', 'dht', 'dht_error'].includes(cmd)) {
         sim.terapkanSkenario(cmd);
         sim.publishTelemetri();
         console.log(`[SIM] Skenario diganti ke: ${cmd.toUpperCase()} (status=${sim.state.status})`);
